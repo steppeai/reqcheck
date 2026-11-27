@@ -256,14 +256,38 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("критичность подтверждена", render(result, PASSPORT))
 
     def test_opponent_dispute_keeps_finding_but_lowers_severity(self):
-        result, _ = self.run_agent(challenge="disputed", verdict="yes")
+        class Uncited(FakeLLM):
+            def _audit(self, user: str) -> dict:
+                return {}
+
+            def _verdict(self, user: str) -> dict:
+                return {"verdict": {"development": "yes", "testing": "yes", "rationale": "Замечаний мало."}}
+
+        result = Agent(Uncited(challenge="disputed"), make_doc()).run()
         finding = result.set_findings[0]
         self.assertEqual(finding.severity, "major")
         self.assertEqual(finding.challenge["status"], "disputed")
+        self.assertTrue(finding.challenge["lowered"])
         self.assertEqual(result.verdict["development"], "yes")   # критичных не осталось — «да» не корректируется
         report = render(result, PASSPORT)
-        self.assertIn("замечание оспорено", report)
+        self.assertIn("замечание оспорено; критичность снижена", report)
         self.assertIn("оспорено 1", report)
+
+    def test_opponent_cannot_lower_a_finding_the_verdict_cites(self):
+        result, _ = self.run_agent(challenge="disputed", verdict="yes")   # итог ссылается на F-005
+        finding = result.set_findings[0]
+        self.assertEqual(finding.severity, "critical")
+        self.assertFalse(finding.challenge["lowered"])
+        self.assertEqual(result.verdict["development"], "conditional")
+        self.assertIn("критичность сохранена", render(result, PASSPORT))
+
+    def test_opponent_is_skipped_without_a_second_model(self):
+        fake = FakeLLM()
+        fake.independent_review = False
+        result = Agent(fake, make_doc()).run()
+        self.assertEqual(fake.calls.count("challenge"), 0)
+        self.assertEqual(result.set_findings[0].challenge, {})
+        self.assertTrue(any("Оппонент не запускался" in note for note in result.notes))
 
     def test_verdict_accepts_priorities_next_to_verdict(self):
         class Flat(FakeLLM):
@@ -319,7 +343,7 @@ class PipelineTests(unittest.TestCase):
         result, _ = self.run_agent()
         report = render(result, PASSPORT)
         for heading in [
-            "## 1. Паспорт прогона", "## 2. Как агент нарезал требования",
+            "## Коротко", "## 1. Паспорт прогона", "## 2. Как агент нарезал требования",
             "## 3. Проверка каждого требования", "## 4. Проверка всего набора требований",
             "## 5. Сводка", "## 6. Итог", "### Что исправить в первую очередь",
         ]:

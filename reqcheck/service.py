@@ -48,8 +48,12 @@ def run_check(
     strong = sum(1 for e in settings.endpoints if not e.lite) or 1
     ensemble = min(settings.ensemble, strong + 1)
     analysts = settings.bulk or settings.endpoints
-    # бесплатный Gemini ограничен числом запросов в сутки — для него пакеты крупнее
-    batch_size = batch_size or (8 if analysts[0].provider == "gemini" else 3)
+    # бесплатный Gemini ограничен числом запросов в сутки — для него экономный режим:
+    # крупные пакеты и меньше одновременных запросов (около 20 запросов на документ)
+    economy = analysts[0].provider == "gemini"
+    batch_size = batch_size or (8 if economy else 3)
+    if economy:
+        settings.concurrency = min(settings.concurrency, 5)
 
     log(f"Документ: {doc.path} — «{doc.title}», строк: {len(doc.lines)}")
     log(f"Модели анализа (нарезка, требования, набор, самопроверка): {settings.bulk_chain}")
@@ -63,6 +67,7 @@ def run_check(
         concurrency=settings.concurrency,
         ensemble=ensemble,
         ensemble_wait=settings.ensemble_wait,
+        economy=economy,
         log=log,
         emit=emit,
     )
@@ -89,7 +94,8 @@ def run_check(
         "chain": f"анализ (нарезка, требования, набор, самопроверка): {settings.bulk_chain}; "
                  f"итог: {settings.chain}; temperature = {settings.temperature:g}; параллельных запросов — "
                  f"до {settings.concurrency}; требований в запросе — {batch_size}; "
-                 f"моделей в поиске противоречий — {ensemble}",
+                 f"моделей в поиске противоречий — {ensemble}"
+                 + ("; экономный режим для моделей с суточным лимитом запросов" if economy else ""),
         "version": agent_version(),
         "calls": calls,
         "command": command,

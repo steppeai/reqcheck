@@ -96,6 +96,8 @@ class LLMClient:
         primary = self._order["bulk"][0]
         others = [m for m in self._order["deep"] + self._order["bulk"] if m is not primary]
         self._order["other"] = list(dict.fromkeys(others)) or [primary]
+        # независимая перепроверка возможна, только если в пуле есть модель, отличная от основной
+        self.independent_review = bool(others)
         self.cache_dir = cache_dir
         self.log = log or (lambda message: None)
         self.stats = Stats()

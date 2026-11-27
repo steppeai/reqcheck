@@ -158,6 +158,8 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(client.complete_json("s", "u", tag="evaluate"), {"m": "alpha"})
         self.assertEqual(client.complete_json("s", "u", tag="challenge", info=info), {"m": "beta"})
         self.assertEqual(info, {"model": "beta"})
+        self.assertTrue(client.independent_review)
+        self.assertFalse(self.client(models=("alpha",)).independent_review)
 
     def test_invalid_json_retries_same_model_then_another(self):
         client = self.client()

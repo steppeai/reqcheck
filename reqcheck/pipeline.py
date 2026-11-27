@@ -114,9 +114,16 @@ class Agent:
         concurrency: int = 4,
         ensemble: int = 1,
         ensemble_wait: float = 45.0,
+        economy: bool = False,
         log: Callable[[str], None] | None = None,
         emit: Callable[[dict], None] | None = None,
     ):
+        # Экономный режим — для моделей с суточным лимитом запросов (бесплатный Gemini):
+        # те же агенты, но меньше и крупнее запросы, и больше времени на ответ.
+        self.segment_limit = SEGMENT_CHUNK if economy else SEGMENT_SECTION
+        self.challenge_pack = 12 if economy else CHALLENGE_PACK
+        self.audit_size = 60 if economy else 22
+        self.review_wait = 300.0 if economy else AUDIT_WAIT
         self.emit = emit or (lambda event: None)
         self.llm = llm
         self.doc = doc
@@ -264,7 +271,7 @@ class Agent:
         """Части документа для параллельной нарезки. Режем только по заголовкам, чтобы не разорвать требование."""
         lines = self.doc.lines
         headings = [line.no for line in lines if _HEADING.match(line.text)]
-        limit = SEGMENT_SECTION if len(headings) >= 3 else SEGMENT_CHUNK
+        limit = self.segment_limit if len(headings) >= 3 else SEGMENT_CHUNK
         if len(self.doc.text) <= limit:
             return [(1, len(lines))]
         chunks: list[tuple[int, int]] = []
@@ -700,9 +707,9 @@ class Agent:
                     self.notes.append(f"Модель не сформулировала итог ({exc}); итог построен по правилам агента.")
                     return {}
 
-            # Самопроверка — улучшение, а не обязательный шаг: части, не ответившие за AUDIT_WAIT,
+            # Самопроверка — улучшение, а не обязательный шаг: части, не ответившие за self.review_wait,
             # пропускаются, чтобы зависший запрос не задерживал отчёт.
-            parts = self._audit_parts()
+            parts = self._audit_parts(self.audit_size)
             answers: list[dict | None] = [None] * len(parts)
             done = [threading.Event() for _ in parts]
 
@@ -716,8 +723,15 @@ class Agent:
             # Замечания делятся на небольшие пачки, которые проверяются одновременно: вторая модель
             # обычно медленнее основной, а пачка успевает в отведённое время.
             criticals = [f for f in active if f.severity == "critical"]
-            packs = [criticals[i:i + CHALLENGE_PACK] for i in range(0, len(criticals), CHALLENGE_PACK)]
+            if not getattr(self.llm, "independent_review", True):
+                # та же модель, что вела анализ, не может быть независимым оппонентом
+                criticals = []
+                self.notes.append(
+                    "Оппонент не запускался: в пуле одна модель, независимая перепроверка невозможна."
+                )
+            packs = [criticals[i:i + self.challenge_pack] for i in range(0, len(criticals), self.challenge_pack)]
             challenged = [threading.Event() for _ in packs]
+            pack_answers: list[list[dict]] = [[] for _ in packs]
             context, note = self._context(None)
 
             def run_challenge(index: int) -> None:
@@ -733,9 +747,11 @@ class Agent:
                         effort="low",     # сверка готового утверждения с текстом; так вторая модель успевает в срок
                         info=info,
                     )
-                    for item in answer.get("results") or answer.get("items") or []:
-                        if isinstance(item, dict):
-                            challenge.append({**item, "model": info.get("model", "")})
+                    pack_answers[index] = [
+                        {**item, "model": info.get("model", "")}
+                        for item in answer.get("results") or answer.get("items") or []
+                        if isinstance(item, dict)
+                    ]
                 except LLMError as exc:
                     self.notes.append(f"Оппонент не ответил по части критичных замечаний ({exc}).")
                 finally:
@@ -752,7 +768,7 @@ class Agent:
             verdict_raw = {**{k: v for k, v in answer.items() if k != "verdict"}, **inner}
             late = 0
             for index, event in enumerate(done):
-                if not event.wait(max(0.0, started + AUDIT_WAIT - time.monotonic())):
+                if not event.wait(max(0.0, started + self.review_wait - time.monotonic())):
                     late += 1
                     continue
                 part = answers[index] or {}
@@ -760,18 +776,20 @@ class Agent:
                 data["severity"] += [x for x in part.get("severity") or [] if isinstance(x, dict)]
             if late:
                 self.notes.append(
-                    f"Самопроверка: {late} из {len(parts)} частей не ответили за {AUDIT_WAIT:.0f} с — "
+                    f"Самопроверка: {late} из {len(parts)} частей не ответили за {self.review_wait:.0f} с — "
                     f"их замечания оставлены без изменений."
                 )
-            missed = sum(
-                len(pack) for pack, event in zip(packs, challenged)
-                if not event.wait(max(0.0, started + AUDIT_WAIT - time.monotonic()))
-            )
-            challenge = list(challenge)       # ответы, пришедшие позже срока, уже не учитываются
+            missed = 0
+            for index, event in enumerate(challenged):
+                # учитываются только пачки, ответившие до срока; опоздавшие ответы не читаются вовсе
+                if event.wait(max(0.0, started + self.review_wait - time.monotonic())):
+                    challenge += pack_answers[index]
+                else:
+                    missed += len(packs[index])
             if missed:
                 self.notes.append(
                     f"Оппонент не успел перепроверить {missed} из {len(criticals)} критичных замечаний "
-                    f"за {AUDIT_WAIT:.0f} с; они оставлены без перепроверки."
+                    f"за {self.review_wait:.0f} с; они оставлены без перепроверки."
                 )
 
         # замечания, на которые опирается итог, самопроверка не отклоняет
@@ -784,20 +802,30 @@ class Agent:
                 severity = _text(change.get("severity")).lower()
                 if severity in SEVERITIES:
                     by_id[_text(change.get("id"))].severity = severity
-        # Решения оппонента: оспоренное замечание не удаляется, а теряет статус критичного и получает пометку.
+        # Решения оппонента. Оспоренное замечание не удаляется, а получает пометку и теряет статус
+        # критичного — но только при двух условиях: итог на него не опирается и оппонент не оспорил
+        # больше половины критичных замечаний разом (такой ответ считается ненадёжным целиком).
+        decisions = []
         for item in challenge:
-            if _text(item.get("id")) not in by_id:
-                continue
             status = _text(item.get("status")).lower()
-            if status not in {"confirmed", "downgraded", "disputed"}:
-                continue
-            finding = by_id[_text(item.get("id"))]
+            if _text(item.get("id")) in by_id and status in {"confirmed", "downgraded", "disputed"}:
+                decisions.append((by_id[_text(item.get("id"))], status, item))
+        objections = sum(1 for _, status, _ in decisions if status != "confirmed")
+        trusted = not (len(decisions) >= 4 and objections > len(decisions) / 2)
+        if not trusted:
+            self.notes.append(
+                f"Оппонент оспорил {objections} из {len(decisions)} критичных замечаний — больше половины; "
+                f"критичность оставлена без изменений, возражения приведены в карточках."
+            )
+        for finding, status, item in decisions:
+            lowered = status != "confirmed" and trusted and finding.id not in cited and finding.severity == "critical"
             finding.challenge = {
                 "model": _text(item.get("model")),
                 "status": status,
                 "reason": _refs(_text(item.get("reason"))),
+                "lowered": lowered,
             }
-            if status != "confirmed" and finding.severity == "critical":
+            if lowered:
                 finding.severity = "major"
         drop = {}
         for item in data.get("drop") or []:
@@ -832,7 +860,7 @@ class Agent:
                     row["status"] = "ok"
         self.verdict = self._verdict(verdict_raw)
 
-    def _audit_parts(self, size: int = 22) -> list[tuple[list[Requirement], list[Finding]]]:
+    def _audit_parts(self, size: int) -> list[tuple[list[Requirement], list[Finding]]]:
         """Части для самопроверки.
 
         Самопроверяются замечания набора: их дают несколько независимых агентов, и там возможны

@@ -324,7 +324,7 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const RANK = { ok: 0, minor: 1, major: 2, critical: 3 };
 const TEAM = [["segment", "Нарезчик"], ["evaluate", "Аналитик требований"], ["set", "Проверка набора"], ["audit", "Рецензент"], ["verdict", "Автор итога"]];
-const CHECKED = { confirmed: "критичность подтверждена", downgraded: "дефект есть, но критичность снижена", disputed: "замечание оспорено, критичность снижена" };
+const CHECKED = { confirmed: "критичность подтверждена", downgraded: "дефект есть, но критичность завышена", disputed: "замечание оспорено" };
 const TAG = { segment: "нарезка", evaluate: "проверка требований", set: "проверка набора", second: "второе мнение", challenge: "перепроверка критичных", audit: "самопроверка", verdict: "итог" };
 const READY = { no: "Нельзя", conditional: "Можно частично", yes: "Можно" };
 const NARRATION = {
@@ -700,7 +700,8 @@ function findingCard(f) {
   if (f.fix) { const how = el("p", "how"); how.append(el("b", "", "Что исправить. "), f.fix); card.append(how); }
   if (f.challenge && f.challenge.status) {
     const chk = el("p", "chk " + f.challenge.status);
-    chk.append("Оппонент" + (f.challenge.model ? `, ${f.challenge.model}` : "") + ": ", el("b", "", CHECKED[f.challenge.status]), f.challenge.reason ? ". " + f.challenge.reason : ".");
+    const kept = f.challenge.status !== "confirmed" && !f.challenge.lowered ? " (критичность сохранена)" : "";
+    chk.append("Оппонент" + (f.challenge.model ? `, ${f.challenge.model}` : "") + ": ", el("b", "", CHECKED[f.challenge.status] + kept), f.challenge.reason ? ". " + f.challenge.reason : ".");
     card.append(chk);
   }
   return card;

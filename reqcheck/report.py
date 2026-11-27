@@ -22,6 +22,7 @@ from .pipeline import Finding, Requirement, Result, id_ranges
 MARK = {"ok": "✓", "fail": "✗", "na": "–", "partial": "±"}
 SET_STATUS = {"ok": "✓ выполнен", "partial": "± частично", "fail": "✗ нарушен"}
 READY = {"yes": "**Да**", "conditional": "**Условно**", "no": "**Нет**"}
+READY_WORD = {"yes": "можно", "conditional": "можно частично", "no": "нельзя"}
 CRITICAL_GROUPS = [
     ("Непроверяемые формулировки", {"verifiable", "set_verifiable", "set_validatable"}),
     ("Противоречивые формулировки", {"set_consistent", "correct", "set_correct"}),
@@ -42,6 +43,24 @@ def render(result: Result, passport: dict) -> str:
     add(f"**Документ:** «{doc.title}»  ")
     add("Отчёт сформирован автоматически агентом `reqcheck`; текст замечаний получен от модели, "
         "привязка к строкам документа и подсчёты выполнены кодом агента.")
+    add("")
+
+    # --------------------------------------------------------------- коротко
+    lead = Counter(f.severity for f in findings)
+    add("## Коротко")
+    add("")
+    add(f"- **Начинать разработку:** {READY_WORD[result.verdict['development']]}. "
+        f"**Начинать тестирование:** {READY_WORD[result.verdict['testing']]}.")
+    add(f"- Выделено требований: {len(reqs)}; нарушений: {len(findings)} — критичных {lead.get('critical', 0)}, "
+        f"существенных {lead.get('major', 0)}, незначительных {lead.get('minor', 0)}.")
+    if result.verdict["priorities"]:
+        add("- Исправить в первую очередь:")
+        for number, item in enumerate(result.verdict["priorities"], 1):
+            refs = f" ({', '.join(item['finding_ids'][:6])})" if item["finding_ids"] else ""
+            add(f"  {number}. {item['title']}{refs}")
+    add("")
+    add("Обоснование итога — в разделе 6, список критичных дефектов — в разделе 5, каждое замечание "
+        "с цитатой и номером строки — в разделах 3 и 4.")
     add("")
 
     # ------------------------------------------------------------ 1. паспорт
@@ -187,9 +206,10 @@ def render(result: Result, passport: dict) -> str:
     if checked:
         by_status = Counter(f.challenge["status"] for f in checked)
         add(f"Критичные замечания перепроверены оппонентом — другой моделью: всего {len(checked)}, "
-            f"подтверждено {by_status.get('confirmed', 0)}, критичность снижена у {by_status.get('downgraded', 0)}, "
-            f"оспорено {by_status.get('disputed', 0)}. Оспоренные замечания остаются в отчёте как существенные "
-            f"с обоснованием оппонента.")
+            f"подтверждено {by_status.get('confirmed', 0)}, критичность признана завышенной у "
+            f"{by_status.get('downgraded', 0)}, оспорено {by_status.get('disputed', 0)}. Такие замечания остаются "
+            f"в отчёте с обоснованием оппонента; критичность снижена у "
+            f"{sum(1 for f in checked if f.challenge.get('lowered'))} из них.")
         add("")
     add("### Критичные дефекты")
     add("")
@@ -367,9 +387,13 @@ def _finding_block(add, result: Result, f: Finding, heading: bool) -> None:
         who = f"оппонент, модель `{f.challenge['model']}`" if f.challenge.get("model") else "оппонент"
         outcome = {
             "confirmed": "критичность подтверждена",
-            "downgraded": "дефект есть, но критичность снижена до существенной",
-            "disputed": "замечание оспорено, критичность снижена до существенной",
+            "downgraded": "дефект есть, но критичность завышена",
+            "disputed": "замечание оспорено",
         }[f.challenge["status"]]
+        if f.challenge["status"] != "confirmed":
+            outcome += ("; критичность снижена до существенной" if f.challenge.get("lowered")
+                        else "; критичность сохранена, так как на замечание опирается итог "
+                             "или оппонент оспорил слишком много замечаний")
         reason = f" — {f.challenge['reason']}" if f.challenge.get("reason") else ""
         add(f"- **Перепроверка ({who}):** {outcome}{reason}")
     add("")
