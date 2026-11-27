@@ -597,7 +597,11 @@ function render() {
   if (S.error) { v.append(el("h2", "", "Проверка остановилась")); v.append(el("div", "err", S.error)); v.append(el("p", "muted", "Исправьте причину и запустите проверку ещё раз кнопкой в шапке.")); return; }
   ({ verdict: viewVerdict, reqs: viewReqs, set: viewSet, pass: viewPass })[S.tab](v);
   const focus = S.detail && S.detail.focus && document.getElementById("F" + S.detail.focus);
+  // при переходе на другую вкладку или карточку панель открывается с начала, а не с прежней прокрутки
+  const key = S.tab + "|" + (S.detail ? JSON.stringify(S.detail.ids || S.detail.focus || "") : "");
   if (focus) { focus.scrollIntoView({ block: "start" }); focus.classList.add("flash"); }
+  else if (key !== S.viewKey) v.scrollTop = 0;
+  S.viewKey = key;
 }
 function viewVerdict(v) {
   if (!S.result) {
