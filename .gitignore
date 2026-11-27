@@ -55,3 +55,5 @@ Thumbs.db
 *.log
 .reqcheck_runs/
 .playwright-mcp/
+# Отчёты веб-прогонов; итоговый отчёт для сдачи — reports/report.md
+reports/report-*.md

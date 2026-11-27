@@ -158,13 +158,30 @@ def _history() -> list[dict]:
 
 
 class Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+    # HTTP/1.0: соединение закрывается после каждого ответа, поэтому непрочитанное тело
+    # отклонённого запроса не может быть принято за следующий запрос.
 
     def log_message(self, *args) -> None:
         pass
 
+    def _trusted(self) -> bool:
+        """Пускает только запросы самой страницы агента.
+
+        Сервер локальный, но открытая в браузере посторонняя страница тоже может к нему
+        обратиться. Проверка Host отсекает подмену DNS, проверка Origin — запросы с чужих сайтов.
+        """
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        if self.headers.get("Host", "") in hosts and (origin is None or origin in {f"http://{h}" for h in hosts}):
+            return True
+        self._json(403, {"error": "Запрос отклонён: он пришёл не со страницы агента."})
+        return False
+
     # ------------------------------------------------------------------ GET
     def do_GET(self) -> None:
+        if not self._trusted():
+            return
         url = urlparse(self.path)
         query = parse_qs(url.query)
         run_id = (query.get("id") or [""])[0]
@@ -192,14 +209,21 @@ class Handler(BaseHTTPRequestHandler):
 
     # ----------------------------------------------------------------- POST
     def do_POST(self) -> None:
+        if not self._trusted():
+            return
         url = urlparse(self.path)
         query = parse_qs(url.query)
-        length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if 0 < length <= MAX_UPLOAD else b""
         if url.path != "/api/run":
             return self._json(404, {"error": "Не найдено."})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            return self._json(400, {"error": "Некорректный заголовок Content-Length."})
         if length > MAX_UPLOAD:
             return self._json(413, {"error": "Файл больше 25 МБ."})
+        body = self.rfile.read(length) if length else b""
         if query.get("sample"):
             if not SAMPLE.is_file():
                 return self._json(404, {"error": "Документ организаторов не найден в docs/requirements.md."})
@@ -224,6 +248,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
         for key, value in (headers or {}).items():
             self.send_header(key, value)
         self.end_headers()
