@@ -141,6 +141,40 @@ def _split(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+KEY_NAMES = {
+    "deepseek": "DEEPSEEK_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
+
+
+def guess_provider(key: str) -> str | None:
+    """Провайдер по однозначному началу ключа; None — если по ключу его не определить."""
+    if key.startswith("sk-ant-"):
+        return "anthropic"
+    if key.startswith(("sk-proj-", "sk-svcacct-", "sk-admin-")):
+        return "openai"
+    if key.startswith(("AIza", "AQ.")):
+        return "gemini"
+    return None          # простой «sk-…» бывает и у DeepSeek, и у OpenAI — спрашиваем
+
+
+def save_key(name: str, key: str, env: Path | None = None) -> bool:
+    """Записывает ключ в .env с правами только для владельца. Возвращает False, если права не выставились."""
+    env = env or REPO_ROOT / ".env"
+    lines = env.read_text(encoding="utf-8").splitlines() if env.is_file() else []
+    lines = [line for line in lines if not line.strip().startswith(name + "=")] + [f"{name}={key}"]
+    fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+    try:
+        env.chmod(0o600)              # файл мог существовать раньше с более широкими правами
+        return True
+    except OSError:
+        return False
+
+
 def ask_for_key() -> bool:
     """Спрашивает ключ в терминале и сохраняет его в .env. Возвращает True, если ключ получен."""
     import getpass
@@ -149,24 +183,28 @@ def ask_for_key() -> bool:
     if not sys.stdin.isatty():
         return False
     print("\nКлюч модели не найден. Бесплатный ключ Gemini: https://aistudio.google.com/apikey")
-    print("Можно вставить и ключ DeepSeek (начинается с sk-). Ключ сохранится в файл .env рядом с агентом.")
+    print("Подойдёт и ключ DeepSeek, OpenAI или Anthropic. Ключ сохранится в файл .env рядом с агентом.")
     try:
         key = getpass.getpass("Вставьте ключ и нажмите Enter (ввод не отображается): ").strip()
+        if not key:
+            return False
+        provider = guess_provider(key)
+        if provider is None:
+            choices = ["deepseek", "openai", "gemini", "anthropic"]
+            menu = ", ".join(f"{n} — {c}" for n, c in enumerate(choices, 1))
+            answer = input(f"Чей это ключ? {menu}: ").strip().lower()
+            provider = choices[int(answer) - 1] if answer.isdigit() and 1 <= int(answer) <= 4 else (
+                answer if answer in choices else None)
+            if provider is None:
+                print("Провайдер не выбран — ключ не сохранён.")
+                return False
     except (EOFError, KeyboardInterrupt):
         return False
-    if not key:
-        return False
-    name = "DEEPSEEK_API_KEY" if key.startswith("sk-") else "GEMINI_API_KEY"
-    env = REPO_ROOT / ".env"
-    lines = env.read_text(encoding="utf-8").splitlines() if env.is_file() else []
-    lines = [line for line in lines if not line.strip().startswith(name + "=")] + [f"{name}={key}"]
-    env.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    try:
-        env.chmod(0o600)
-    except OSError:
-        pass
+    name = KEY_NAMES[provider]
+    if not save_key(name, key):
+        print("Внимание: не удалось ограничить права на файл .env — ключ в нём могут прочитать другие пользователи.")
     os.environ[name] = key
-    print(f"Ключ сохранён в {env.name} ({name}).\n")
+    print(f"Ключ сохранён в .env ({name}).\n")
     return True
 
 

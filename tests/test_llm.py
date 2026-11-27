@@ -204,5 +204,27 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(client.stats.calls, 6)
 
 
+class KeyTests(unittest.TestCase):
+    def test_provider_is_guessed_only_when_unambiguous(self):
+        from reqcheck.config import guess_provider
+        self.assertEqual(guess_provider("sk-ant-api03-abc"), "anthropic")
+        self.assertEqual(guess_provider("sk-proj-abc"), "openai")
+        self.assertEqual(guess_provider("AIzaSyAbc"), "gemini")
+        self.assertEqual(guess_provider("AQ.Ab8abc"), "gemini")
+        self.assertIsNone(guess_provider("sk-0123456789abcdef"))     # DeepSeek или OpenAI — спросить
+        self.assertIsNone(guess_provider("something-else"))
+
+    def test_key_file_is_private(self):
+        import os
+        import stat
+        from reqcheck.config import save_key
+        env = Path(tempfile.mkdtemp()) / ".env"
+        env.write_text("OTHER=1\nGEMINI_API_KEY=old\n", encoding="utf-8")
+        env.chmod(0o644)
+        self.assertTrue(save_key("GEMINI_API_KEY", "new", env))
+        self.assertEqual(stat.S_IMODE(os.stat(env).st_mode), 0o600)
+        self.assertEqual(env.read_text(encoding="utf-8"), "OTHER=1\nGEMINI_API_KEY=new\n")
+
+
 if __name__ == "__main__":
     unittest.main()
