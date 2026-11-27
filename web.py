@@ -10,6 +10,7 @@ import sys
 if sys.version_info < (3, 10):
     sys.exit("Нужен Python 3.10 или новее.")
 
+from reqcheck.config import ConfigError, ask_for_key, resolve_settings
 from reqcheck.webapp import serve
 
 if __name__ == "__main__":
@@ -19,4 +20,9 @@ if __name__ == "__main__":
     parser.add_argument("--cache", action="store_true",
                         help="брать повторные ответы моделей из кэша (быстрый повтор того же документа)")
     args = parser.parse_args()
+    try:
+        resolve_settings()
+    except ConfigError as exc:
+        if not ask_for_key():
+            sys.exit(f"Ошибка: {exc}")
     serve(port=args.port, open_browser=not args.no_browser, cache=args.cache)

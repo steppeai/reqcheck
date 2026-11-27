@@ -141,6 +141,35 @@ def _split(value: str) -> list[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+def ask_for_key() -> bool:
+    """Спрашивает ключ в терминале и сохраняет его в .env. Возвращает True, если ключ получен."""
+    import getpass
+    import sys
+
+    if not sys.stdin.isatty():
+        return False
+    print("\nКлюч модели не найден. Бесплатный ключ Gemini: https://aistudio.google.com/apikey")
+    print("Можно вставить и ключ DeepSeek (начинается с sk-). Ключ сохранится в файл .env рядом с агентом.")
+    try:
+        key = getpass.getpass("Вставьте ключ и нажмите Enter (ввод не отображается): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return False
+    if not key:
+        return False
+    name = "DEEPSEEK_API_KEY" if key.startswith("sk-") else "GEMINI_API_KEY"
+    env = REPO_ROOT / ".env"
+    lines = env.read_text(encoding="utf-8").splitlines() if env.is_file() else []
+    lines = [line for line in lines if not line.strip().startswith(name + "=")] + [f"{name}={key}"]
+    env.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        env.chmod(0o600)
+    except OSError:
+        pass
+    os.environ[name] = key
+    print(f"Ключ сохранён в {env.name} ({name}).\n")
+    return True
+
+
 def resolve_settings(
     provider: str | None = None, models: str | None = None, bulk_models: str | None = None
 ) -> Settings:

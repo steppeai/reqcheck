@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .config import ConfigError, resolve_settings
+from .config import ConfigError, ask_for_key, resolve_settings
 from .llm import LLMError
 from .loader import DocumentError, load_document
 from .htmlreport import to_html
@@ -58,7 +58,12 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         doc = load_document(args.requirements)
-        settings = resolve_settings(args.provider, args.model, args.bulk_model)
+        try:
+            settings = resolve_settings(args.provider, args.model, args.bulk_model)
+        except ConfigError:
+            if not ask_for_key():
+                raise
+            settings = resolve_settings(args.provider, args.model, args.bulk_model)
     except (DocumentError, ConfigError) as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)
         return 2

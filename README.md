@@ -8,20 +8,36 @@
 
 ## Быстрый старт
 
-Нужен Python 3.10 или новее.
+Нужен Python 3.10 или новее. Одна команда — при первом запуске она сама поставит зависимости
+и попросит ключ модели (бесплатный ключ Gemini: [aistudio.google.com/apikey](https://aistudio.google.com/apikey)):
 
 ```bash
-# 1. Зависимости
+# macOS / Linux
+./run.sh docs/requirements.md reports/report.md     # проверка, отчёт ляжет в reports/report.md
+./run.sh                                            # веб-интерфейс в браузере
+```
+
+```bat
+:: Windows
+run.bat docs\requirements.md reports\report.md
+run.bat
+```
+
+Ключ вставляется прямо в терминал и сохраняется в `.env` в корне репозитория; файл `.env` исключён
+из Git, ключ в репозиторий не попадает. Повторные запуски ничего не спрашивают.
+
+<details>
+<summary>То же вручную, без скриптов</summary>
+
+```bash
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-# 2. Ключ модели
-cp .env.example .env               # затем впишите ключ в .env
-
-# 3. Прогон: путь к документу требований и путь к файлу отчёта
+cp .env.example .env               # впишите ключ в .env — или агент спросит его при запуске
 python agent.py docs/requirements.md reports/report.md
 ```
+
+</details>
 
 Отчёт появится по второму пути (`reports/report.md`); папка создаётся автоматически.
 Ход работы печатается в консоль.
@@ -59,7 +75,8 @@ python web.py            # откроет http://127.0.0.1:8765
 
 1. Откройте [aistudio.google.com/apikey](https://aistudio.google.com/apikey), войдите с аккаунтом Google
    и нажмите **Create API key**. Бесплатного тарифа для прогона достаточно.
-2. Скопируйте `.env.example` в `.env` (в корне репозитория) и вставьте ключ:
+2. Запустите `./run.sh` и вставьте ключ, когда агент спросит. Или вручную: скопируйте `.env.example`
+   в `.env` (в корне репозитория) и вставьте ключ:
 
    ```dotenv
    GEMINI_API_KEY=ваш_ключ
@@ -247,6 +264,7 @@ python -m unittest discover -s tests -v
 ## Структура репозитория
 
 ```text
+run.sh, run.bat        запуск одной командой: ставят зависимости, спрашивают ключ
 agent.py               точка входа: python agent.py <документ> <отчёт>
 reqcheck/
   loader.py            чтение PDF / Markdown / TXT / DOCX, нумерация строк
