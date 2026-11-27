@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверка требований</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=PT+Serif:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --desk: #DCE2E9;
+  --desk-2: #CDD5DE;
+  --sheet: #FDFEFE;
+  --ink: #15233B;
+  --ink-2: #55647B;
+  --ink-3: #8894A6;
+  --rule: #D5DCE4;
+  --live: #2440E8;
+  --live-soft: #E4E8FD;
+  --crit: #D11F3A;
+  --crit-soft: #FBE6EA;
+  --major: #D98200;
+  --major-soft: #FBF0DC;
+  --minor: #6C86A3;
+  --minor-soft: #EAEFF4;
+  --ok: #12866A;
+  --ui: "Golos Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --doc: "PT Serif", Georgia, "Times New Roman", serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--desk); color: var(--ink); font: 15px/1.5 var(--ui); }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+/* ---------- шапка ---------- */
+.top { height: 56px; display: flex; align-items: center; gap: 20px; padding: 0 24px;
+  background: var(--ink); color: #fff; }
+.top .brand { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; white-space: nowrap; }
+.top .doc { color: #B9C4D6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.top .clock { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 17px; }
+.top .again { background: transparent; border: 1px solid #47577A; color: #fff; border-radius: 6px; padding: 6px 12px; }
+.top .again:hover { border-color: #fff; }
+
+/* ---------- стартовый экран ---------- */
+.start { max-width: 1040px; margin: 0 auto; padding: 56px 24px 64px; display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 56px; align-items: start; }
+.start h1 { font: 700 44px/1.08 var(--doc); margin: 0 0 20px; letter-spacing: -0.015em; }
+.start p.lead { font-size: 18px; line-height: 1.55; color: var(--ink-2); margin: 0 0 28px; max-width: 34em; }
+.start ul.facts { margin: 0; padding: 0; list-style: none; color: var(--ink-2); max-width: 34em; }
+.start ul.facts li { padding: 10px 0 10px 22px; border-top: 1px solid var(--desk-2); position: relative; }
+.start ul.facts li::before { content: ""; position: absolute; left: 0; top: 19px; width: 10px; height: 3px; background: var(--crit); }
+.start ul.facts li:nth-child(2)::before { background: var(--major); }
+.start ul.facts li:nth-child(3)::before { background: var(--live); }
+.blank { background: var(--sheet); border-radius: 3px; padding: 36px 32px 30px; min-height: 380px;
+  box-shadow: 0 1px 0 #fff inset, 0 18px 40px -22px rgba(21, 35, 59, .45), 0 2px 5px rgba(21, 35, 59, .08);
+  display: flex; flex-direction: column; gap: 14px; border: 2px dashed transparent; transition: border-color .15s; }
+.blank.over { border-color: var(--live); }
+.blank h2 { font: 700 22px/1.25 var(--doc); margin: 0; }
+.blank p { margin: 0; color: var(--ink-2); }
+.blank .lines { flex: 1; display: grid; align-content: center; gap: 13px; padding: 14px 0; }
+.blank .lines i { display: block; height: 2px; background: var(--rule); }
+.blank .lines i:nth-child(3n) { width: 72%; }
+.blank .lines i:nth-child(4n) { width: 88%; }
+.btn { border: 0; border-radius: 6px; padding: 12px 18px; font-weight: 600; background: var(--live); color: #fff; }
+.btn:hover { background: #1B33C4; }
+.btn.quiet { background: transparent; color: var(--live); padding: 12px 4px; text-align: left; }
+.btn.quiet:hover { background: transparent; text-decoration: underline; }
+.err { background: var(--crit-soft); color: #8E1426; border-radius: 6px; padding: 10px 14px; }
+.history { grid-column: 1 / -1; }
+.history h3 { font-size: 15px; font-weight: 600; margin: 0 0 6px; color: var(--ink-2); }
+.history .item { display: flex; gap: 16px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--desk-2); }
+.history .item b { font-weight: 600; }
+.history .item span { color: var(--ink-2); flex: 1; min-width: 0; }
+.history .item button { background: none; border: 0; color: var(--live); font-weight: 600; padding: 0; }
+.history .item button:hover { text-decoration: underline; }
+
+/* ---------- рабочий экран ---------- */
+.work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 560px); height: calc(100vh - 56px); }
+.col-sheet { position: relative; overflow: hidden; }
+.scroll { height: 100%; overflow: auto; padding: 28px 48px 80px 28px; scroll-behavior: smooth; }
+.sheet { position: relative; background: var(--sheet); max-width: 900px; margin: 0 auto; padding: 40px 44px 56px 0;
+  border-radius: 3px; box-shadow: 0 18px 40px -22px rgba(21, 35, 59, .45), 0 2px 5px rgba(21, 35, 59, .08);
+  font: 16px/1.6 var(--doc); }
+.threads { position: absolute; left: 0; top: 0; width: 104px; height: 100%; overflow: visible; pointer-events: none; }
+.threads path { fill: none; stroke-width: 1.6; opacity: .55; pointer-events: stroke; cursor: pointer;
+  stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw .9s ease-out forwards; animation-delay: var(--d); }
+.threads circle { opacity: .8; }
+.threads .critical { stroke: var(--crit); fill: var(--crit); }
+.threads .major { stroke: var(--major); fill: var(--major); }
+.threads .minor { stroke: var(--minor); fill: var(--minor); }
+.threads path.critical { stroke-width: 2.2; }
+.threads path { fill: none !important; }
+.threads .hot { opacity: 1 !important; stroke-width: 3.2 !important; }
+.threads.dim path:not(.hot) { opacity: .12; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+.ln { display: grid; grid-template-columns: 104px 40px minmax(0, 1fr); align-items: baseline; }
+.ln .no { grid-column: 2; font: 12px/1.6 var(--ui); color: var(--ink-3); text-align: right; padding-right: 12px;
+  font-style: normal; font-variant-numeric: tabular-nums; user-select: none; }
+.ln .tx { grid-column: 3; padding: 1px 10px 1px 12px; border-left: 3px solid transparent; overflow-wrap: anywhere;
+  transition: background-color .35s, border-color .35s; }
+.ln.empty .tx { min-height: 10px; }
+.ln.h1 .tx { font: 700 27px/1.25 var(--doc); padding-top: 4px; padding-bottom: 8px; }
+.ln.h2 .tx { font: 700 21px/1.3 var(--doc); padding-top: 14px; padding-bottom: 4px; }
+.ln.h3 .tx, .ln.h4 .tx { font: 700 17px/1.4 var(--doc); padding-top: 8px; }
+.ln.cells .tx { font-size: 14.5px; }
+.ln.cells .tx s { text-decoration: none; color: var(--rule); padding: 0 7px; }
+.ln.rule .tx { height: 1px; padding: 0; margin: 4px 10px 4px 12px; background: var(--rule); border: 0; }
+.ln.code .tx { font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
+.ln.req { cursor: pointer; }
+.ln.req .tx { border-left-color: var(--live); animation: found .5s ease-out backwards; animation-delay: var(--d, 0s); }
+.ln.checking .tx { background: linear-gradient(90deg, var(--live-soft), #F4F6FE 50%, var(--live-soft)); background-size: 200% 100%;
+  animation: found .5s ease-out backwards, shimmer 1.6s linear infinite; }
+.ln.s-ok .tx { border-left-color: var(--ok); }
+.ln.s-minor .tx { border-left-color: var(--minor); background: var(--minor-soft); }
+.ln.s-major .tx { border-left-color: var(--major); background: var(--major-soft); }
+.ln.s-critical .tx { border-left-color: var(--crit); background: var(--crit-soft); }
+.ln.hot .tx { box-shadow: 0 0 0 2px var(--ink) inset; }
+.ln.sel .no { color: var(--ink); font-weight: 700; }
+@keyframes found { from { border-left-color: transparent; background-color: var(--live-soft); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+.col-sheet.scanning::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 120px; pointer-events: none;
+  background: linear-gradient(180deg, rgba(36, 64, 232, 0), rgba(36, 64, 232, .16) 85%, rgba(36, 64, 232, .7) 100%);
+  animation: scan 2.4s cubic-bezier(.45, 0, .55, 1) infinite; }
+@keyframes scan { from { transform: translateY(-130px); } to { transform: translateY(100vh); } }
+
+/* мини-карта документа */
+.mini { position: absolute; right: 14px; top: 28px; bottom: 28px; width: 14px; display: flex; flex-direction: column; gap: 1px;
+  background: rgba(255, 255, 255, .5); border-radius: 3px; padding: 2px; }
+.mini i { flex: 1; min-height: 1px; border-radius: 1px; background: transparent; cursor: pointer; transition: background-color .4s; }
+.mini i.text { background: #C3CCD7; }
+.mini i.req { background: var(--live); }
+.mini i.s-ok { background: var(--ok); }
+.mini i.s-minor { background: var(--minor); }
+.mini i.s-major { background: var(--major); }
+.mini i.s-critical { background: var(--crit); }
+
+/* ---------- правая панель ---------- */
+.panel { background: #F5F7FA; border-left: 1px solid var(--desk-2); display: flex; flex-direction: column; min-height: 0; }
+.steps { padding: 18px 24px 14px; border-bottom: 1px solid var(--rule); display: grid; gap: 10px; background: #fff; }
+.step { display: grid; grid-template-columns: 172px minmax(0, 1fr) auto; gap: 12px; align-items: center; color: var(--ink-3); }
+.step.on, .step.done { color: var(--ink); }
+.step b { font-weight: 600; }
+.step .dots { display: flex; flex-wrap: wrap; gap: 3px; min-height: 12px; }
+.step .dots i { width: 11px; height: 11px; border-radius: 2px; background: var(--live); }
+.step .dots i.run { animation: pulse 1s ease-in-out infinite; }
+.step .dots i.done { background: var(--ink); }
+.step .dots i.cached { background: transparent; box-shadow: 0 0 0 1.5px var(--ink) inset; }
+.step .dots i.hedge, .step .dots i.switch { background: var(--major); animation: pulse 1s ease-in-out infinite; }
+.step .dots i.fail { background: var(--crit); }
+.step small { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@keyframes pulse { 50% { opacity: .3; } }
+.counts { display: flex; gap: 28px; padding: 14px 24px; border-bottom: 1px solid var(--rule); background: #fff; }
+.counts div { font-size: 13px; color: var(--ink-2); }
+.counts strong { display: block; font: 700 26px/1.1 var(--ui); color: var(--ink); font-variant-numeric: tabular-nums; }
+.counts .crit strong { color: var(--crit); }
+.tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--rule); background: #fff; }
+.tabs button { border: 0; background: none; padding: 8px 10px 10px; color: var(--ink-2); font-weight: 500; border-bottom: 3px solid transparent; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+.tabs button:disabled { color: var(--ink-3); cursor: default; }
+.view { flex: 1; overflow: auto; padding: 22px 24px 60px; min-height: 0; }
+.view h2 { font: 700 20px/1.3 var(--ui); margin: 0 0 10px; letter-spacing: -0.01em; }
+.view h3 { font: 600 15px/1.4 var(--ui); margin: 26px 0 8px; }
+.view p { margin: 0 0 12px; }
+.muted { color: var(--ink-2); }
+.back { background: none; border: 0; color: var(--live); padding: 0; margin-bottom: 14px; font-weight: 600; }
+
+.answers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
+.answer { background: #fff; border-radius: 8px; padding: 14px 16px; border-top: 5px solid var(--ink-3); }
+.answer span { color: var(--ink-2); font-size: 14px; }
+.answer strong { display: block; font: 700 28px/1.15 var(--doc); margin-top: 2px; }
+.answer.no { border-top-color: var(--crit); } .answer.no strong { color: var(--crit); }
+.answer.conditional { border-top-color: var(--major); } .answer.conditional strong { color: #A86400; }
+.answer.yes { border-top-color: var(--ok); } .answer.yes strong { color: var(--ok); }
+.bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 6px 0 6px; background: var(--rule); }
+.bar i { display: block; }
+.legend { display: flex; gap: 18px; font-size: 13px; color: var(--ink-2); margin-bottom: 8px; flex-wrap: wrap; }
+.legend b { color: var(--ink); }
+ol.prio { margin: 0; padding: 0; list-style: none; counter-reset: p; }
+ol.prio li { counter-increment: p; position: relative; padding: 12px 0 12px 38px; border-top: 1px solid var(--rule); }
+ol.prio li::before { content: counter(p); position: absolute; left: 0; top: 11px; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--ink); color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+ol.prio b { display: block; font-weight: 600; }
+.ids { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.chip { border: 1px solid var(--rule); background: #fff; border-radius: 4px; padding: 1px 7px; font-size: 13px; font-variant-numeric: tabular-nums; }
+button.chip:hover { border-color: var(--ink); }
+button.ref { border: 0; background: none; padding: 0; color: var(--live); font-weight: 600; font-variant-numeric: tabular-nums; }
+button.ref:hover { text-decoration: underline; }
+.dl { display: flex; gap: 14px; align-items: center; margin-top: 22px; flex-wrap: wrap; }
+
+.filter { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.filter button { border: 1px solid var(--rule); background: #fff; border-radius: 16px; padding: 3px 12px; font-size: 14px; }
+.filter button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.row { display: grid; grid-template-columns: 12px 88px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%;
+  text-align: left; background: none; border: 0; border-top: 1px solid var(--rule); padding: 9px 0; }
+.row:hover { background: #fff; }
+.row .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rule); align-self: center; }
+.row .dot.wait { background: var(--live); animation: pulse 1s ease-in-out infinite; }
+.row .dot.ok { background: var(--ok); } .row .dot.minor { background: var(--minor); }
+.row .dot.major { background: var(--major); } .row .dot.critical { background: var(--crit); }
+.row .id { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .n { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .n b.c { color: var(--crit); } .row .n b.m { color: #A86400; }
+
+blockquote { margin: 0 0 14px; padding: 12px 16px; background: #fff; border-left: 3px solid var(--ink); font: 16px/1.55 var(--doc); white-space: pre-wrap; overflow-wrap: anywhere; }
+blockquote.fix { border-left-color: var(--ok); }
+.crits { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 16px; }
+.crits span { font-size: 13px; padding: 2px 8px; border-radius: 4px; background: #fff; border: 1px solid var(--rule); color: var(--ink-2); }
+.crits span.fail { background: var(--crit-soft); border-color: #F0B9C2; color: #8E1426; font-weight: 600; }
+.crits span.na { opacity: .5; }
+.finding { background: #fff; border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; border-left: 5px solid var(--minor); scroll-margin-top: 12px; }
+.finding.critical { border-left-color: var(--crit); } .finding.major { border-left-color: var(--major); }
+.finding.flash { animation: flash 1.2s ease-out; }
+@keyframes flash { from { box-shadow: 0 0 0 3px var(--live); } to { box-shadow: 0 0 0 3px transparent; } }
+.finding header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.finding header b { font-weight: 600; }
+.sev { font-size: 13px; font-weight: 600; padding: 1px 8px; border-radius: 4px; background: var(--minor-soft); color: #40566F; }
+.sev.critical { background: var(--crit-soft); color: #8E1426; } .sev.major { background: var(--major-soft); color: #8A5300; }
+.finding .q { display: block; width: 100%; text-align: left; background: #F5F7FA; border: 0; border-radius: 4px; padding: 7px 10px; margin-bottom: 6px; font: 15px/1.5 var(--doc); }
+.finding .q:hover { background: var(--live-soft); }
+.finding .q small { font: 12px var(--ui); color: var(--ink-2); display: block; }
+.finding p { margin: 8px 0 0; }
+.finding p.how { color: var(--ink-2); }
+.finding p.how b { color: var(--ink); font-weight: 600; }
+table.kv { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.kv td { border-top: 1px solid var(--rule); padding: 8px 8px 8px 0; vertical-align: top; overflow-wrap: anywhere; }
+table.kv td:first-child { color: var(--ink-2); width: 34%; }
+.st { font-weight: 600; white-space: nowrap; }
+.st.fail { color: var(--crit); } .st.partial { color: #A86400; } .st.ok { color: var(--ok); }
+.log { font: 12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; color: var(--ink-2); background: #fff; padding: 12px; border-radius: 6px; max-height: 320px; overflow: auto; }
+
+@media (max-width: 980px) {
+  .start { grid-template-columns: 1fr; gap: 32px; padding-top: 32px; }
+  .start h1 { font-size: 34px; }
+  .work { grid-template-columns: 1fr; height: auto; }
+  .col-sheet { height: 62vh; }
+  .scroll { padding: 16px 30px 40px 8px; }
+  .sheet { padding-right: 16px; font-size: 15px; }
+  .ln { grid-template-columns: 56px 34px minmax(0, 1fr); }
+  .threads { width: 56px; }
+  .panel { border-left: 0; }
+  .view { overflow: visible; }
+  .step { grid-template-columns: 1fr; gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition: none !important; }
+  .col-sheet.scanning::after { display: none; }
+  .scroll { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">Проверка требований</div>
+  <div class="doc" id="docName"></div>
+  <div class="clock" id="clock" hidden>0:00</div>
+  <button class="again" id="again" hidden>Проверить другой документ</button>
+</header>
+
+<main class="start" id="start">
+  <section>
+    <h1>Найдите дефекты требований до того, как их начнут разрабатывать</h1>
+    <p class="lead">Агент читает документ, выделяет отдельные требования и отмечает прямо на его полях всё, что нельзя однозначно реализовать или проверить.</p>
+    <ul class="facts">
+      <li>Каждое требование проверяется по девяти критериям ISO/IEC/IEEE 29148.</li>
+      <li>Противоречия между разделами соединяются нитями на полях документа.</li>
+      <li>В конце — ответ, можно ли начинать разработку и тестирование, и готовый отчёт.</li>
+    </ul>
+  </section>
+  <section class="blank" id="drop">
+    <h2>Положите сюда документ с требованиями</h2>
+    <p>Подойдут PDF, DOCX, Markdown и текстовые файлы. Документ не покидает этот компьютер, кроме запросов к выбранным вами моделям.</p>
+    <div class="lines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="err" id="startErr" hidden></div>
+    <input type="file" id="file" accept=".pdf,.docx,.md,.markdown,.txt" hidden>
+    <button class="btn" id="pick">Выбрать файл и проверить</button>
+    <button class="btn quiet" id="sample" hidden>Проверить документ организаторов хакатона</button>
+  </section>
+  <section class="history" id="history" hidden>
+    <h3>Прошлые проверки</h3>
+    <div id="historyList"></div>
+  </section>
+</main>
+
+<main class="work" id="work" hidden>
+  <div class="col-sheet" id="colSheet">
+    <div class="scroll" id="scroll">
+      <article class="sheet" id="sheet"><svg class="threads" id="threads" aria-hidden="true"></svg><div id="lines"></div></article>
+    </div>
+    <div class="mini" id="mini" aria-hidden="true"></div>
+  </div>
+  <aside class="panel">
+    <div class="steps" id="steps">
+      <div class="step" data-step="segment"><b>Нарезка требований</b><div class="dots"></div><small></small></div>
+      <div class="step" data-step="analysis"><b>Требования и набор</b><div class="dots"></div><small></small></div>
+      <div class="step" data-step="review"><b>Самопроверка и итог</b><div class="dots"></div><small></small></div>
+    </div>
+    <div class="counts">
+      <div><strong id="cReq">0</strong>требований</div>
+      <div><strong id="cFind">0</strong>замечаний</div>
+      <div class="crit"><strong id="cCrit">0</strong>критичных</div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="verdict" aria-selected="true">Итог</button>
+      <button role="tab" data-tab="reqs">Требования</button>
+      <button role="tab" data-tab="set" disabled>Набор</button>
+      <button role="tab" data-tab="pass" disabled>Паспорт</button>
+    </nav>
+    <div class="view" id="view"></div>
+  </aside>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const RANK = { ok: 0, minor: 1, major: 2, critical: 3 };
+const STEP_OF = { segment: "segment", evaluate: "analysis", set: "analysis", second: "analysis", audit: "review", verdict: "review" };
+const TAG = { segment: "нарезка", evaluate: "проверка требований", set: "проверка набора", second: "второе мнение", audit: "самопроверка", verdict: "итог" };
+const READY = { no: "Нельзя", conditional: "Можно частично", yes: "Можно" };
+const NARRATION = {
+  segment: "Агент читает документ и выделяет отдельные требования. На листе слева они будут появляться с синей чертой.",
+  analysis: "Каждое требование проверяется по девяти критериям, одновременно три прохода ищут противоречия и пропуски во всём наборе. Проверенные строки окрашиваются по тяжести замечаний.",
+  review: "Агент убирает повторы между проходами и формулирует итог.",
+};
+let S;
+
+function reset() {
+  S = { lines: [], reqs: new Map(), lineReqs: new Map(), calls: new Map(), stage: null, result: null, id: null,
+        tab: "verdict", detail: null, filter: "all", log: [], lens: 0, t0: 0, timer: null, live: false, source: null, stageAt: {} };
+  $("lines").textContent = ""; $("threads").textContent = ""; $("mini").textContent = "";
+  document.querySelectorAll(".step").forEach((s) => { s.className = "step"; s.querySelector(".dots").textContent = ""; s.querySelector("small").textContent = ""; });
+  ["cReq", "cFind", "cCrit"].forEach((id) => $(id).textContent = "0");
+  document.querySelectorAll(".tabs button").forEach((b) => { b.disabled = ["set", "pass"].includes(b.dataset.tab); });
+  $("colSheet").classList.remove("scanning");
+}
+
+/* ---------- запуск ---------- */
+async function loadHistory() {
+  try {
+    const data = await (await fetch("/api/runs")).json();
+    $("sample").hidden = !data.sample;
+    const list = $("historyList"); list.textContent = "";
+    $("history").hidden = !data.runs.length;
+    for (const r of data.runs) {
+      const item = el("div", "item");
+      item.append(el("b", "", r.title || r.file));
+      item.append(el("span", "", `${r.date}, требований ${r.requirements}, замечаний ${r.findings}, критичных ${r.critical}${r.seconds ? ", " + dur(r.seconds) : ""}`));
+      const open = el("button", "", "Открыть результат"); open.onclick = () => openSaved(r.id, false);
+      const play = el("button", "", "Показать ход проверки"); play.onclick = () => openSaved(r.id, true);
+      item.append(open, play); list.append(item);
+    }
+  } catch (e) { /* сервер недоступен — стартовый экран остаётся рабочим */ }
+}
+function fail(message) { $("startErr").textContent = message; $("startErr").hidden = false; }
+async function begin(url, body) {
+  $("startErr").hidden = true;
+  let answer;
+  try { answer = await (await fetch(url, { method: "POST", body })).json(); }
+  catch (e) { return fail("Не удалось связаться с агентом. Убедитесь, что web.py запущен."); }
+  if (answer.error) return fail(answer.error);
+  reset(); show(true); S.id = answer.id; S.live = true; S.t0 = performance.now(); tick(); S.timer = setInterval(tick, 500);
+  S.source = new EventSource("/api/events?id=" + answer.id);
+  S.source.onmessage = (m) => handle(JSON.parse(m.data));
+  S.source.onerror = () => { S.source.close(); };
+}
+$("pick").onclick = () => $("file").click();
+$("file").onchange = (e) => { const f = e.target.files[0]; if (f) begin("/api/run?name=" + encodeURIComponent(f.name), f); e.target.value = ""; };
+$("sample").onclick = () => begin("/api/run?sample=1");
+const drop = $("drop");
+["dragenter", "dragover"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) begin("/api/run?name=" + encodeURIComponent(f.name), f); });
+$("again").onclick = () => { if (S && S.source) S.source.close(); if (S) clearInterval(S.timer); show(false); loadHistory(); };
+
+async function openSaved(id, replay) {
+  const data = await (await fetch("/api/replay?id=" + id)).json();
+  if (data.error) return fail(data.error);
+  reset(); show(true); S.id = id;
+  if (!replay) { data.events.filter((e) => e.t !== "done").forEach(handle); return finish(data.result); }
+  const total = data.events.length ? data.events[data.events.length - 1].at : 1;
+  const speed = Math.max(1, total / 22);                       // весь ход показывается примерно за 22 секунды
+  for (const ev of data.events) {
+    setTimeout(() => { if (S.id !== id) return; setClock(ev.at); ev.t === "done" ? finish(data.result) : handle(ev); }, (ev.at / speed) * 1000);
+  }
+}
+function show(work) {
+  $("start").hidden = work; $("work").hidden = !work; $("again").hidden = !work; $("clock").hidden = !work;
+  if (!work) $("docName").textContent = "";
+}
+function dur(s) { s = Math.round(s); return s >= 60 ? `${Math.floor(s / 60)} мин ${s % 60} с` : `${s} с`; }
+function setClock(s) { s = Math.floor(s); $("clock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
+function tick() { setClock((performance.now() - S.t0) / 1000); }
+
+/* ---------- события прогона ---------- */
+function handle(ev) {
+  if (ev.t === "start") { $("docName").textContent = `${ev.title} — ${ev.file}`; S.lines = ev.lines; drawSheet(); S.models = ev; render(); }
+  else if (ev.t === "stage") setStage(ev.name, ev.at);
+  else if (ev.t === "requirements") foundRequirements(ev.items);
+  else if (ev.t === "evaluated") evaluated(ev);
+  else if (ev.t === "lens") { S.lens += ev.findings; counts(); }
+  else if (ev.t === "call") call(ev);
+  else if (ev.t === "log") S.log.push(ev.text);
+  else if (ev.t === "done") fetch("/api/result?id=" + S.id).then((r) => r.json()).then(finish);
+  else if (ev.t === "error") { stopLive(); S.error = ev.text; $("colSheet").classList.remove("scanning"); render(); }
+}
+function stopLive() { clearInterval(S.timer); if (S.source) S.source.close(); S.live = false; }
+function setStage(name, at) {
+  S.stage = name; S.stageAt[name] = at || 0;
+  const order = ["segment", "analysis", "review"];
+  document.querySelectorAll(".step").forEach((s) => {
+    const i = order.indexOf(s.dataset.step), cur = order.indexOf(name);
+    s.classList.toggle("on", i === cur); s.classList.toggle("done", i < cur);
+  });
+  $("colSheet").classList.toggle("scanning", name === "segment");
+  if (name === "analysis") document.querySelectorAll(".ln.req").forEach((l) => l.classList.add("checking"));
+  render();
+}
+function call(ev) {
+  const step = document.querySelector(`.step[data-step="${STEP_OF[ev.tag] || "analysis"}"]`);
+  let c = S.calls.get(ev.id);
+  if (!c) { c = { dot: el("i", "run"), tag: ev.tag }; S.calls.set(ev.id, c); step.querySelector(".dots").append(c.dot); }
+  c.dot.className = ev.state === "start" ? "run" : ev.state;
+  const tail = ev.state === "done" ? `, ${ev.seconds} с` : ev.state === "cached" ? ", из кэша" : ev.state === "hedge" ? ", запрос продублирован" : ev.state === "switch" ? ", переключение модели" : "";
+  c.dot.title = `${TAG[ev.tag] || ev.tag}: ${ev.model}${tail}`;
+  const mine = [...S.calls.values()].filter((x) => STEP_OF[x.tag] === step.dataset.step);
+  const ready = mine.filter((x) => /done|cached/.test(x.dot.className)).length;
+  step.querySelector("small").textContent = `${ready} из ${mine.length}`;
+}
+function foundRequirements(items) {
+  $("colSheet").classList.remove("scanning");
+  items.forEach((r, i) => {
+    S.reqs.set(r.id, { ...r, state: "wait", counts: null });
+    for (let n = r.a; n <= r.b; n++) {
+      if (!S.lineReqs.has(n)) S.lineReqs.set(n, []);
+      S.lineReqs.get(n).push(r.id);
+      const line = $("L" + n);
+      if (line && !line.classList.contains("empty")) { line.classList.add("req"); line.style.setProperty("--d", Math.min(i * 28, 1800) + "ms"); }
+      const m = $("M" + n); if (m) m.classList.add("req");
+    }
+  });
+  counts(); render();
+}
+function evaluated(ev) {
+  const r = S.reqs.get(ev.id); if (!r) return;
+  r.counts = { critical: ev.critical, major: ev.major, minor: ev.minor };
+  r.state = ev.critical ? "critical" : ev.major ? "major" : ev.minor ? "minor" : "ok";
+  paint(r); counts();
+  if (S.tab === "reqs" && !S.detail) render();
+}
+function paint(r) {
+  for (let n = r.a; n <= r.b; n++) {
+    const ids = S.lineReqs.get(n) || [];
+    const states = ids.map((id) => S.reqs.get(id).state);
+    if (states.includes("wait")) continue;
+    const worst = states.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), "ok");
+    for (const node of [$("L" + n), $("M" + n)]) {
+      if (!node) continue;
+      node.classList.remove("checking", "s-ok", "s-minor", "s-major", "s-critical");
+      node.classList.add("s-" + worst);
+    }
+  }
+}
+function counts() {
+  $("cReq").textContent = S.reqs.size;
+  if (S.result) return;
+  let all = S.lens, crit = 0;
+  for (const r of S.reqs.values()) if (r.counts) { all += r.counts.critical + r.counts.major + r.counts.minor; crit += r.counts.critical; }
+  $("cFind").textContent = all; $("cCrit").textContent = crit;
+}
+
+/* ---------- лист документа ---------- */
+function drawSheet() {
+  const box = $("lines"), mini = $("mini"); box.textContent = ""; mini.textContent = "";
+  let fence = false;
+  for (const line of S.lines) {
+    const row = el("div", "ln"); row.id = "L" + line.n;
+    row.append(el("i", "no", line.n));
+    const tx = el("span", "tx"); let text = line.text;
+    const m = text.match(/^\s{0,3}(#{1,6})\s+(.*)$/);
+    if (/^\s*```/.test(text)) { fence = !fence; row.classList.add("rule"); text = ""; }
+    else if (fence) row.classList.add("code");
+    else if (!text.trim()) row.classList.add("empty");
+    else if (m) { row.classList.add("h" + Math.min(m[1].length, 4)); text = m[2]; }
+    else if (/^\s*\|?\s*:?-{2,}/.test(text) || /^\s*-{3,}\s*$/.test(text)) { row.classList.add("rule"); text = ""; }
+    else if (/^\s*\|/.test(text)) {
+      row.classList.add("cells");
+      const cells = text.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim().replace(/\*\*|`/g, ""));
+      cells.forEach((c, i) => { if (i) tx.append(el("s", "", "|")); tx.append(c || "—"); });
+      text = null;
+    } else text = text.replace(/^\s*[*+-]\s+/, "• ").replace(/\*\*|`/g, "");
+    if (text !== null) tx.textContent = text;
+    row.append(tx); row.onclick = () => lineClick(line.n); box.append(row);
+    const mk = el("i", line.text.trim() ? "text" : ""); mk.id = "M" + line.n; mk.onclick = () => go(line.n); mini.append(mk);
+  }
+}
+function go(n, mark) {
+  const node = $("L" + n); if (!node) return;
+  const sc = $("scroll"); sc.scrollTo({ top: node.offsetTop - sc.clientHeight / 3 });
+  if (mark) hot([n]);
+}
+function hot(lines) {
+  document.querySelectorAll(".ln.hot").forEach((l) => l.classList.remove("hot"));
+  lines.forEach((n) => { const node = $("L" + n); if (node) node.classList.add("hot"); });
+}
+function lineClick(n) {
+  const ids = S.lineReqs.get(n); if (!ids || !ids.length) return;
+  S.tab = "reqs"; S.detail = { kind: "line", ids }; hot([n]); render();
+}
+function drawThreads() {
+  const svg = $("threads"); svg.textContent = "";
+  const NS = "http://www.w3.org/2000/svg", narrow = svg.clientWidth < 80, x0 = svg.clientWidth - 8;
+  const y = (n) => { const node = $("L" + n); return node ? node.offsetTop + node.offsetHeight / 2 : null; };
+  let k = 0;
+  for (const f of S.result.set_findings) {
+    if (f.type !== "contradiction") continue;           // нити — только противоречия: два места, которые не сходятся
+    const ns = [...new Set(f.evidence.filter((e) => e.verified).map((e) => e.line_start))].sort((a, b) => a - b);
+    if (ns.length < 2) continue;
+    for (let i = 0; i + 1 < ns.length; i++) {
+      const y1 = y(ns[i]), y2 = y(ns[i + 1]); if (y1 == null || y2 == null) continue;
+      const depth = Math.min(narrow ? 40 : 84, 16 + (y2 - y1) * 0.1 + (k % 5) * 5);
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", `M ${x0} ${y1} C ${x0 - depth} ${y1}, ${x0 - depth} ${y2}, ${x0} ${y2}`);
+      path.setAttribute("class", f.severity); path.dataset.f = f.id;
+      svg.append(path);
+      path.style.setProperty("--len", Math.ceil(path.getTotalLength())); path.style.setProperty("--d", Math.min(k * 90, 2600) + "ms");
+      path.onmouseenter = () => threadHot(f.id, true); path.onmouseleave = () => threadHot(null);
+      path.onclick = () => openFinding(f.id);
+      for (const yy of [y1, y2]) { const c = document.createElementNS(NS, "circle"); c.setAttribute("cx", x0); c.setAttribute("cy", yy); c.setAttribute("r", 3); c.setAttribute("class", f.severity); svg.append(c); }
+      k++;
+    }
+  }
+}
+function threadHot(id, lines) {
+  const svg = $("threads"); svg.classList.toggle("dim", !!id);
+  svg.querySelectorAll("path").forEach((p) => p.classList.toggle("hot", p.dataset.f === id));
+  if (lines && id) { const f = findFinding(id); if (f) hot(f.f.evidence.map((e) => e.line_start)); }
+}
+
+/* ---------- результат ---------- */
+function finish(result) {
+  stopLive(); S.result = result;
+  if (result.passport.seconds) setClock(result.passport.seconds);
+  if (!S.lines.length) { S.lines = result.lines; drawSheet(); }
+  $("docName").textContent = `${result.title} — ${result.file}`;
+  S.reqs.clear(); S.lineReqs.clear();
+  document.querySelectorAll(".ln").forEach((l) => l.classList.remove("req", "checking", "s-ok", "s-minor", "s-major", "s-critical"));
+  document.querySelectorAll(".mini i").forEach((l) => l.classList.remove("req", "s-ok", "s-minor", "s-major", "s-critical"));
+  for (const r of result.requirements) {
+    const c = { critical: 0, major: 0, minor: 0 }; r.findings.forEach((f) => c[f.severity]++);
+    const state = c.critical ? "critical" : c.major ? "major" : c.minor ? "minor" : "ok";
+    S.reqs.set(r.id, { id: r.id, source_id: r.source_id, summary: r.summary, a: r.line_start, b: r.line_end, counts: c, state, full: r });
+    for (let n = r.line_start; n <= r.line_end; n++) {
+      if (!S.lineReqs.has(n)) S.lineReqs.set(n, []);
+      S.lineReqs.get(n).push(r.id);
+      const line = $("L" + n); if (line && !line.classList.contains("empty")) line.classList.add("req");
+    }
+  }
+  for (const r of S.reqs.values()) paint(r);
+  const all = result.requirements.flatMap((r) => r.findings).concat(result.set_findings);
+  $("cReq").textContent = result.requirements.length; $("cFind").textContent = all.length;
+  $("cCrit").textContent = all.filter((f) => f.severity === "critical").length;
+  document.querySelectorAll(".step").forEach((s) => { s.classList.remove("on"); s.classList.add("done"); });
+  document.querySelectorAll(".tabs button").forEach((b) => b.disabled = false);
+  $("colSheet").classList.remove("scanning");
+  S.tab = "verdict"; S.detail = null; render();
+  requestAnimationFrame(drawThreads);
+}
+function findFinding(id) {
+  for (const r of S.result.requirements) for (const f of r.findings) if (f.id === id) return { f, r };
+  for (const f of S.result.set_findings) if (f.id === id) return { f, r: null };
+  return null;
+}
+function openFinding(id) {
+  const hit = findFinding(id); if (!hit) return;
+  if (hit.r) { S.tab = "reqs"; S.detail = { kind: "req", ids: [hit.r.id], focus: id }; go(hit.r.line_start); hot([hit.r.line_start]); }
+  else { S.tab = "set"; S.detail = { focus: id }; const e = hit.f.evidence[0]; if (e) { go(e.line_start); hot(hit.f.evidence.map((x) => x.line_start)); } threadHot(id); }
+  render();
+}
+
+/* ---------- отрисовка панели ---------- */
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; S.detail = null; threadHot(null); render(); });
+function render() {
+  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.tab === S.tab));
+  const v = $("view"); v.textContent = "";
+  if (S.error) { v.append(el("h2", "", "Проверка остановилась")); v.append(el("div", "err", S.error)); v.append(el("p", "muted", "Исправьте причину и запустите проверку ещё раз кнопкой в шапке.")); return; }
+  ({ verdict: viewVerdict, reqs: viewReqs, set: viewSet, pass: viewPass })[S.tab](v);
+  const focus = S.detail && S.detail.focus && document.getElementById("F" + S.detail.focus);
+  if (focus) { focus.scrollIntoView({ block: "start" }); focus.classList.add("flash"); }
+}
+function viewVerdict(v) {
+  if (!S.result) {
+    v.append(el("h2", "", S.stage ? "Идёт проверка" : "Документ открыт"));
+    v.append(el("p", "", NARRATION[S.stage] || "Агент готовится к проверке."));
+    if (S.models) v.append(el("p", "muted", `Модели анализа: ${S.models.analysis.join(", затем ")}. Если основная перегружена, запрос сразу уходит следующей.`));
+    return;
+  }
+  const d = S.result.verdict, all = S.result.requirements.flatMap((r) => r.findings).concat(S.result.set_findings);
+  const answers = el("div", "answers");
+  for (const [key, label] of [["development", "Начинать разработку"], ["testing", "Начинать тестирование"]]) {
+    const a = el("div", "answer " + d[key]); a.append(el("span", "", label), el("strong", "", READY[d[key]])); answers.append(a);
+  }
+  v.append(answers);
+  if (d.rationale) v.append(linkIds(el("p"), d.rationale));
+  const n = { critical: 0, major: 0, minor: 0 }; all.forEach((f) => n[f.severity]++);
+  const bar = el("div", "bar");
+  for (const [k, color] of [["critical", "var(--crit)"], ["major", "var(--major)"], ["minor", "var(--minor)"]]) { const i = el("i"); i.style.cssText = `flex:${n[k]};background:${color}`; bar.append(i); }
+  const legend = el("div", "legend");
+  for (const [k, word] of [["critical", "критичных"], ["major", "существенных"], ["minor", "незначительных"]]) { const s = el("span"); s.append(el("b", "", n[k]), " " + word); legend.append(s); }
+  const clean = S.result.requirements.filter((r) => !r.findings.length).length;
+  const s = el("span"); s.append(el("b", "", clean), ` из ${S.result.requirements.length} требований без замечаний`); legend.append(s);
+  v.append(bar, legend);
+  v.append(el("h3", "", "Что исправить в первую очередь"));
+  const list = el("ol", "prio");
+  for (const p of d.priorities) {
+    const li = el("li"); li.append(el("b", "", p.title)); if (p.action) li.append(linkIds(el("span"), p.action));
+    if (p.finding_ids.length) { const ids = el("div", "ids"); p.finding_ids.forEach((id) => ids.append(chip(id))); li.append(ids); }
+    list.append(li);
+  }
+  v.append(list);
+  const dl = el("div", "dl"), a = el("a", "btn", "Скачать отчёт"); a.href = "/api/report?id=" + S.result.id; a.style.textDecoration = "none";
+  dl.append(a, el("span", "muted", `Отчёт сохранён в ${S.result.report_file}`)); v.append(dl);
+}
+function chip(id) { const b = el("button", "chip", id); b.onclick = () => openFinding(id); return b; }
+function linkIds(node, text) {
+  text.split(/(F-\d+)/).forEach((part) => {
+    if (/^F-\d+$/.test(part) && S.result && findFinding(part)) { const b = el("button", "ref", part); b.onclick = () => openFinding(part); node.append(b); }
+    else node.append(part);
+  });
+  return node;
+}
+function viewReqs(v) {
+  if (S.detail && S.detail.ids) {
+    const back = el("button", "back", "Ко всем требованиям"); back.onclick = () => { S.detail = null; hot([]); render(); }; v.append(back);
+    S.detail.ids.forEach((id) => requirementCard(v, S.reqs.get(id)));
+    return;
+  }
+  if (!S.reqs.size) { v.append(el("h2", "", "Требований пока нет")); v.append(el("p", "muted", "Они появятся здесь, как только агент закончит нарезку документа.")); return; }
+  const filter = el("div", "filter");
+  for (const [k, word] of [["all", "Все"], ["critical", "С критичными"], ["major", "С существенными"], ["ok", "Без замечаний"]]) {
+    const b = el("button", "", word); b.setAttribute("aria-pressed", S.filter === k); b.onclick = () => { S.filter = k; render(); }; filter.append(b);
+  }
+  v.append(filter);
+  for (const r of S.reqs.values()) {
+    if (S.filter !== "all" && r.state !== S.filter) continue;
+    const row = el("button", "row");
+    row.append(el("span", "dot " + r.state), el("span", "id", r.source_id ? `${r.id}, ${r.source_id}` : r.id), el("span", "sum", r.summary));
+    const n = el("span", "n");
+    if (r.counts) { if (r.counts.critical) n.append(el("b", "c", r.counts.critical + " крит. ")); const rest = r.counts.major + r.counts.minor; n.append(rest ? rest + " проч." : r.counts.critical ? "" : "чисто"); }
+    else n.textContent = "проверяется";
+    row.append(n);
+    row.onclick = () => { S.detail = { kind: "req", ids: [r.id] }; go(r.a); hot([r.a]); render(); };
+    v.append(row);
+  }
+}
+function requirementCard(v, r) {
+  if (!r) return;
+  v.append(el("h2", "", (r.source_id ? `${r.id}, ${r.source_id}. ` : `${r.id}. `) + r.summary));
+  const full = r.full;
+  if (!full) { v.append(el("p", "muted", `Строка ${r.a}. Подробности появятся, когда агент закончит проверку.`)); return; }
+  const dict = S.result.criteria;
+  v.append(el("p", "muted", `${place(full.line_start, full.line_end)}, ${S.result.kinds[full.kind] || full.kind}`));
+  v.append(el("blockquote", "", full.quote));
+  const crits = el("div", "crits");
+  for (const [code, verdict] of Object.entries(full.verdicts)) crits.append(el("span", verdict === "fail" ? "fail" : verdict === "na" ? "na" : "", dict[code].name));
+  v.append(crits);
+  if (!full.findings.length && !Object.keys(full.systemic).length) v.append(el("p", "", "К этому требованию замечаний нет."));
+  full.findings.forEach((f) => v.append(findingCard(f)));
+  for (const id of Object.values(full.systemic)) { const p = el("p", "muted", "Оформление: нарушение общее для большинства требований документа, оно описано одним замечанием набора "); p.append(chip(id)); v.append(p); }
+  if (full.rewrite) { v.append(el("h3", "", "Предлагаемая формулировка")); v.append(el("blockquote", "fix", full.rewrite)); }
+}
+function place(a, b) { return a === b || !b ? `строка ${a}` : `строки ${a}–${b}`; }
+function findingCard(f) {
+  const dict = S.result, card = el("article", "finding " + f.severity); card.id = "F" + f.id;
+  const head = el("header");
+  head.append(el("span", "chip", f.id), el("b", "", (f.scope === "set" && f.type ? cap(dict.types[f.type] || "дефект") + ": " : "") + dict.criteria[f.criterion].name), el("span", "sev " + f.severity, dict.severity[f.severity]));
+  card.append(head);
+  if (f.scope === "set" && f.req_ids.length) { const ids = el("div", "ids"); ids.style.marginBottom = "8px"; (f.req_ids.length > 14 ? f.req_ids.slice(0, 14) : f.req_ids).forEach((id) => { const b = el("button", "chip", id); b.onclick = () => { const r = S.reqs.get(id); S.tab = "reqs"; S.detail = { kind: "req", ids: [id] }; if (r) { go(r.a); hot([r.a]); } render(); }; ids.append(b); }); if (f.req_ids.length > 14) ids.append(el("span", "muted", `и ещё ${f.req_ids.length - 14}`)); card.append(ids); }
+  for (const e of f.evidence) {
+    const q = el("button", "q"); q.append(el("small", "", place(e.line_start, e.line_end) + (e.verified ? "" : ", требование целиком")), e.verified ? `«${e.quote.replace(/\s+/g, " ")}»` : "Показать место в документе");
+    q.onclick = () => go(e.line_start, true); card.append(q);
+  }
+  card.append(el("p", "", f.problem));
+  if (f.fix) { const how = el("p", "how"); how.append(el("b", "", "Что исправить. "), f.fix); card.append(how); }
+  return card;
+}
+function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+function viewSet(v) {
+  const dict = S.result.criteria, mark = { ok: "выполнен", partial: "частично", fail: "нарушен" };
+  v.append(el("h2", "", "Набор требований в целом"));
+  v.append(el("p", "muted", "Противоречия показаны нитями на полях документа: нить соединяет два места, которые не сходятся. Наведите на карточку или нажмите на цитату."));
+  const table = el("table", "kv");
+  for (const row of S.result.set_criteria) {
+    const tr = el("tr"), a = el("td"), b = el("td");
+    a.append(dict[row.criterion].name, el("br"), el("span", "st " + row.status, mark[row.status])); b.textContent = row.rationale || "Нарушений не выявлено.";
+    tr.append(a, b); table.append(tr);
+  }
+  v.append(table);
+  v.append(el("h3", "", `Дефекты набора: ${S.result.set_findings.length}`));
+  S.result.set_findings.forEach((f) => { const c = findingCard(f); c.onmouseenter = () => threadHot(f.id); c.onmouseleave = () => threadHot(null); v.append(c); });
+  if (S.result.placeholders.length) {
+    v.append(el("h3", "", "Незаполненные места документа"));
+    const t = el("table", "kv");
+    for (const p of S.result.placeholders) { const tr = el("tr"), a = el("td"), b = el("td"); const link = el("button", "chip", place(p.line_start, p.line_end)); link.onclick = () => go(p.line_start, true); a.append(link, " " + p.kind); b.textContent = p.text.replace(/\|/g, " ").replace(/\s+/g, " ").trim(); tr.append(a, b); t.append(tr); }
+    v.append(t);
+  }
+}
+function viewPass(v) {
+  const p = S.result.passport, clean = (s) => String(s).replace(/`/g, "");
+  v.append(el("h2", "", "Паспорт прогона"));
+  const table = el("table", "kv");
+  for (const [k, val] of [["Документ", p.document], ["Файл", p.file], ["SHA-256 файла", p.sha256], ["Дата прогона", p.date], ["Модели", clean(p.model)], ["Настройка пула", p.chain], ["Версия агента", clean(p.version)], ["Обращения к моделям", p.calls], ["Длительность", dur(p.seconds || 0)], ["Запуск", p.command]]) {
+    const tr = el("tr"); tr.append(el("td", "", k), el("td", "", val)); table.append(tr);
+  }
+  v.append(table);
+  if (S.result.notes.length) { v.append(el("h3", "", "Служебные заметки")); S.result.notes.forEach((n) => v.append(el("p", "muted", n))); }
+  if (S.result.dropped.length) { v.append(el("h3", "", `Отклонено самопроверкой: ${S.result.dropped.length}`)); const t = el("table", "kv"); for (const f of S.result.dropped) { const tr = el("tr"); tr.append(el("td", "", (f.id || "без номера") + ". " + f.note), el("td", "", f.problem)); t.append(tr); } v.append(t); }
+  if (S.log.length) { v.append(el("h3", "", "Журнал")); v.append(el("div", "log", S.log.join("\n"))); }
+}
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (S && S.result) drawThreads(); }, 200); });
+reset(); loadHistory();
+</script>
+</body>
+</html>
