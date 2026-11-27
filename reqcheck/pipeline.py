@@ -28,7 +28,9 @@ from .loader import Document
 
 FULL_CONTEXT_LIMIT = 60_000      # символов: до этого размера модель видит документ целиком
 SEGMENT_CHUNK = 28_000           # символов на один запрос нарезки, если в документе нет заголовков
-SEGMENT_SECTION = 2_500          # символов на запрос, когда документ можно делить по заголовкам
+SEGMENT_SECTION = 2_500          # символов на запрос нарезки
+SEGMENT_ECONOMY = 12_000         # то же в экономном режиме: меньше запросов
+SEGMENT_DEPTH = 3                # сколько раз можно поделить часть пополам, если ответ не уместился
 AUDIT_WAIT = 100.0               # секунд на самопроверку и оппонента: не успевшие части пропускаются
 CHALLENGE_PACK = 3               # критичных замечаний в одном запросе к оппоненту
 SEVERITY_RANK = {s: i for i, s in enumerate(SEVERITIES)}
@@ -120,7 +122,7 @@ class Agent:
     ):
         # Экономный режим — для моделей с суточным лимитом запросов (бесплатный Gemini):
         # те же агенты, но меньше и крупнее запросы, и больше времени на ответ.
-        self.segment_limit = SEGMENT_CHUNK if economy else SEGMENT_SECTION
+        self.segment_limit = SEGMENT_ECONOMY if economy else SEGMENT_SECTION
         self.challenge_pack = 12 if economy else CHALLENGE_PACK
         self.audit_size = 60 if economy else 22
         self.review_wait = 300.0 if economy else AUDIT_WAIT
@@ -190,27 +192,39 @@ class Agent:
     def segment(self) -> None:
         chunks = self._chunks()
 
-        def ask(index: int) -> list[dict]:
-            start, end = chunks[index]
+        def ask(start: int, end: int, label: str, depth: int = 0) -> list[dict]:
             part = ""
-            if len(chunks) > 1:
-                part = f" Это часть {index + 1} из {len(chunks)} документа (строки {start}–{end})."
+            if label:
+                part = f" Это {label} документа (строки {start}–{end})."
                 above = self._headings_above(start)
                 if above:
                     part += f" Заголовки выше этой части: {above}."
-            # нарезка — извлечение, а не анализ: глубокое рассуждение здесь не нужно
-            data = self.llm.complete_json(
-                prompts.SYSTEM,
-                prompts.segment_prompt(self.doc.numbered(start, end), part),
-                tag="segment",
-                effort="low",
-                agent="segment",
-            )
+            try:
+                # нарезка — извлечение, а не анализ: глубокое рассуждение здесь не нужно
+                data = self.llm.complete_json(
+                    prompts.SYSTEM,
+                    prompts.segment_prompt(self.doc.numbered(start, end), part),
+                    tag="segment",
+                    effort="low",
+                    agent="segment",
+                )
+            except TruncatedError:
+                middle = self._split_point(start, end)
+                if depth >= SEGMENT_DEPTH or middle is None:
+                    raise
+                self.log(f"      ответ нарезчика не уместился — делю строки {start}–{end} пополам")
+                return (ask(start, middle - 1, label or "часть", depth + 1)
+                        + ask(middle, end, label or "часть", depth + 1))
             items = data.get("requirements") or data.get("items") or []
             return [item for item in items if isinstance(item, dict)]
 
+        def ask_chunk(index: int) -> list[dict]:
+            start, end = chunks[index]
+            label = f"часть {index + 1} из {len(chunks)}" if len(chunks) > 1 else ""
+            return ask(start, end, label)
+
         with ThreadPoolExecutor(max_workers=min(len(chunks), self.concurrency)) as pool:
-            raw = [item for items in pool.map(ask, range(len(chunks))) for item in items]
+            raw = [item for items in pool.map(ask_chunk, range(len(chunks))) for item in items]
 
         accepted: list[Requirement] = []
         seen: set[tuple[int, str]] = set()
@@ -268,22 +282,40 @@ class Agent:
         self.requirements = accepted
 
     def _chunks(self) -> list[tuple[int, int]]:
-        """Части документа для параллельной нарезки. Режем только по заголовкам, чтобы не разорвать требование."""
+        """Части документа для параллельной нарезки.
+
+        Режем только на границе: по заголовкам, если их в документе достаточно, иначе ещё и после
+        законченного предложения. Так требование не разрывается между частями. В PDF и DOCX
+        заголовки распознаются по нумерации («4.2.3 Карты») и по строкам прописными буквами.
+        """
         lines = self.doc.lines
-        headings = [line.no for line in lines if _HEADING.match(line.text)]
-        limit = self.segment_limit if len(headings) >= 3 else SEGMENT_CHUNK
+        limit = self.segment_limit
         if len(self.doc.text) <= limit:
             return [(1, len(lines))]
+        headings = {line.no for line in lines if _is_heading(line.text)}
+        by_headings = len(headings) >= 3
         chunks: list[tuple[int, int]] = []
-        start, size = 1, 0
+        start, size, previous = 1, 0, ""
         for line in lines:
-            boundary = line.no in headings if headings else (not line.text.strip() or size > limit * 1.5)
-            if size > limit and line.no > start and boundary:
+            boundary = line.no in headings or (not by_headings and _SENTENCE_END.search(previous) is not None)
+            if line.no > start and ((size > limit and boundary) or size > limit * 2):
                 chunks.append((start, line.no - 1))
                 start, size = line.no, 0
             size += len(line.text) + 1
+            if line.text.strip():
+                previous = line.text
         chunks.append((start, len(lines)))
         return chunks
+
+    def _split_point(self, start: int, end: int) -> int | None:
+        """Строка, с которой начинается вторая половина части: ближайшая к середине граница."""
+        candidates = [line.no for line in self.doc.lines[start:end]       # строки start+1 … end
+                      if line.text.strip() and (_is_heading(line.text) or _SENTENCE_END.search(
+                          self.doc.lines[line.no - 2].text) is not None)]
+        if not candidates:
+            return (start + end + 1) // 2 if end - start >= 2 else None
+        middle = (start + end) / 2
+        return min(candidates, key=lambda no: abs(no - middle))
 
     def _headings_above(self, line_no: int) -> str:
         stack: list[tuple[int, str]] = []
@@ -292,8 +324,13 @@ class Agent:
                 break
             match = _HEADING.match(line.text)
             if match:
-                level = len(match.group(1))
-                stack = [item for item in stack if item[0] < level] + [(level, match.group(2).strip())]
+                level, title = len(match.group(1)), match.group(2).strip()
+            elif _is_heading(line.text):
+                number = re.match(r"\s*(\d+(?:\.\d+)*)", line.text)
+                level, title = (number.group(1).count(".") + 1 if number else 1), line.text.strip()
+            else:
+                continue
+            stack = [item for item in stack if item[0] < level] + [(level, title[:80])]
         return " / ".join(title for _, title in stack)
 
     # -------------------------------------------------------------- 2. evaluate
@@ -926,6 +963,21 @@ class Agent:
 
 # ------------------------------------------------------------------- helpers
 _HEADING = re.compile(r"\s{0,3}(#{1,6})\s+(.*)")
+_NUMBERED = re.compile(r"\s*(?:раздел\s+)?\d{1,2}(?:\.\d{1,2}){0,3}\.?\s+[А-ЯЁA-Z]", re.I)
+_SENTENCE_END = re.compile(r"[.;:!?»)]\s*$")
+
+
+def _is_heading(text: str) -> bool:
+    """Заголовок раздела: разметка Markdown, нумерация «4.2.3 Название» или короткая строка прописными."""
+    stripped = text.strip()
+    if not stripped or len(stripped) > 100:
+        return False
+    if _HEADING.match(text):
+        return True
+    if _NUMBERED.match(text) and not stripped.endswith((";", ",")):
+        return True
+    letters = [ch for ch in stripped if ch.isalpha()]
+    return len(letters) >= 4 and sum(ch.isupper() for ch in letters) / len(letters) > 0.85
 _STYLE = re.compile(r"идентификатор|модальн|долж(?:ен|на|но|ны)\b|shall", re.I)
 _MODAL = re.compile(r"долж|обязан|необходимо|следует|запрещ|не допуска|\bмо(?:жет|гут)\b|shall|must|should", re.I)
 _NOT_PROSE = re.compile(r"[|{}]|→")   # строки таблиц, примеры JSON и схемы стрелками — не текстовые требования

@@ -300,6 +300,29 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result.verdict["priorities"][0]["title"], "Снять противоречие")
         self.assertEqual(result.verdict["rationale"], "См. F-005.")
 
+    def test_plain_text_is_split_at_numbered_headings(self):
+        body = "\n".join(
+            [f"{n} РАЗДЕЛ {n}" if i == 0 else f"{n}.{i} Система должна выполнять операцию {n}.{i} без ошибок."
+             for n in range(1, 13) for i in range(0, 14)]
+        )
+        agent = Agent(FakeLLM(), make_doc(body, ".txt"))
+        chunks = agent._chunks()
+        self.assertGreater(len(chunks), 2)
+        for start, _ in chunks[1:]:
+            self.assertRegex(agent.doc.lines[start - 1].text, r"^\d+(\.\d+)? ")
+
+    def test_truncated_segmentation_is_split_and_retried(self):
+        class Tight(FakeLLM):
+            def _segment(self, user: str) -> dict:
+                if user.count("\nL") > 6:              # больше шести строк — ответ «не уместился»
+                    raise TruncatedError("слишком длинно")
+                return super()._segment(user)
+
+        fake = Tight()
+        result = Agent(fake, make_doc()).run()
+        self.assertGreater(fake.calls.count("segment"), 2)     # часть поделена и отправлена заново
+        self.assertEqual([r.source_id for r in result.requirements][:2], ["T-1", "T-2"])
+
     def test_truncated_batch_is_split(self):
         result, fake = self.run_agent(truncate_batches_over=2)
         self.assertTrue(all(r.evaluated for r in result.requirements))
