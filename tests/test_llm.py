@@ -210,7 +210,7 @@ class KeyTests(unittest.TestCase):
         self.assertEqual(guess_provider("sk-ant-api03-abc"), "anthropic")
         self.assertEqual(guess_provider("sk-proj-abc"), "openai")
         self.assertEqual(guess_provider("AIzaSyAbc"), "gemini")
-        self.assertEqual(guess_provider("AQ.Ab8abc"), "gemini")
+        self.assertEqual(guess_provider("AQ.example"), "gemini")
         self.assertIsNone(guess_provider("sk-0123456789abcdef"))     # DeepSeek или OpenAI — спросить
         self.assertIsNone(guess_provider("something-else"))
 
