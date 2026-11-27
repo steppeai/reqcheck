@@ -360,7 +360,7 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(r.systemic, {"conforming": style[0].id})
         report = render(result, PASSPORT)
         self.assertEqual(report.count("Нет идентификатора и модальности"), 0)
-        self.assertIn(f"см. сводное замечание набора **{style[0].id}**", report)
+        self.assertIn(f"см. замечание набора {style[0].id}", report)
 
     def test_report_has_all_sections(self):
         result, _ = self.run_agent()

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from .criteria import (
@@ -103,7 +104,7 @@ def render(result: Result, passport: dict) -> str:
     add("| :--- | :--- | :--- | :--- | :--- |")
     for r in reqs:
         add(f"| {r.id} | {_cell(r.source_id) if r.source_id else '— (нет)'} | {_where(result, r.line_start, r.line_end)} "
-            f"| {_cell(r.summary)} | {_cell(_shorten(_show(r.quote), 110))} |")
+            f"| {_cell(r.summary)} | {_cell(_shorten(_show(r.quote), 70))} |")
     add("")
 
     # ------------------------------------------------- 3. каждое требование
@@ -244,7 +245,7 @@ def render(result: Result, passport: dict) -> str:
                           ", ".join(_req_label(result, i) for i in f.req_ids)) or "документ в целом"
                 place = _evidence_place(result, f)
                 same = f" _(то же в карточках требований: {', '.join(echoes[f.id])})_" if f.id in echoes else ""
-                add(f"- **{f.id}** · {target} · {place} — {f.problem}{same}")
+                add(f"- **{f.id}** · {target} · {place} — {_first_sentence(f.problem)}{same}")
             add("")
         if folded:
             add(f"Критичных замечаний всего {len(critical)}; {len(folded)} из них повторяют в карточках "
@@ -324,9 +325,8 @@ def _requirement_card(add, result: Result, r: Requirement) -> None:
     add(title)
     add("")
     place = _where(result, r.line_start, r.line_end)
-    section = f"; раздел: {r.section}" if r.section else ""
-    add(f"**Место:** {place}{section}  ")
-    add(f"**Тип:** {KINDS.get(r.kind, r.kind)}" + ("" if r.quote_exact else " · _цитата восстановлена по строкам документа_"))
+    note = "" if r.quote_exact else " · _цитата восстановлена по строкам документа_"
+    add(f"{place}, {KINDS.get(r.kind, r.kind)}{note}")
     add("")
     add(_blockquote(_show(r.quote)))
     add("")
@@ -336,25 +336,22 @@ def _requirement_card(add, result: Result, r: Requirement) -> None:
         return
     failed = [c.name for c in REQUIREMENT_CRITERIA if r.verdicts.get(c.code) == "fail"]
     skipped = [c.name for c in REQUIREMENT_CRITERIA if r.verdicts.get(c.code) == "na"]
-    passed = [c.name for c in REQUIREMENT_CRITERIA if r.verdicts.get(c.code) == "ok"]
-    if failed:
-        add(f"**Результат:** нарушено критериев — {len(failed)} из {len(REQUIREMENT_CRITERIA)}.  ")
-        add(f"✗ {', '.join(failed)}  ")
-        add(f"✓ {', '.join(passed) or '—'}" + (f"  \n– неприменимо: {', '.join(skipped)}" if skipped else ""))
-    else:
-        add("**Результат:** нарушений не выявлено." + (f" Неприменимо: {', '.join(skipped)}." if skipped else ""))
-    add("")
+    # выполненные критерии видны в матрице 3.1 — здесь только нарушенные
+    line = (f"**Нарушено ({len(failed)} из {len(REQUIREMENT_CRITERIA)}):** {', '.join(failed)}."
+            if failed else "**Нарушений не выявлено.**")
+    if skipped:
+        line += f" Неприменимо: {', '.join(skipped)}."
     if r.lint:
-        marks = "; ".join(f"«{hit['term']}» — {hit['category']}" for hit in r.lint)
-        add(f"**Лексические маркеры (п. 5.2.7, словарь агента):** {marks}.")
-        add("")
+        line += " Лексические маркеры (п. 5.2.7): " + "; ".join(f"«{hit['term']}» — {hit['category']}" for hit in r.lint) + "."
+    add(line)
+    add("")
     for f in r.findings:
         _finding_block(add, result, f, heading=False)
     for code, finding_id in r.systemic.items():
-        add(f"**{BY_CODE[code].name}:** нарушение общее для большинства требований документа — "
-            f"см. сводное замечание набора **{finding_id}** в разделе 4.2.")
+        add(f"{BY_CODE[code].name}: нарушение общее для большинства требований — см. замечание набора {finding_id}.")
         add("")
-    if r.rewrite:
+    # предлагаемая формулировка — там, где без неё не начать работу: есть критичное замечание
+    if r.rewrite and any(f.severity == "critical" for f in r.findings):
         add("**Предлагаемая формулировка:**")
         add("")
         add(_blockquote(r.rewrite))
@@ -363,6 +360,11 @@ def _requirement_card(add, result: Result, r: Requirement) -> None:
 
 def _finding_block(add, result: Result, f: Finding, heading: bool) -> None:
     criterion = BY_CODE[f.criterion]
+    places = []
+    for ev in f.evidence:
+        where = _where(result, ev.line_start, ev.line_end)
+        places.append(f"{where}: «{_inline(_show(ev.quote))}»" if ev.verified
+                      else f"{where}, требование целиком")
     if heading:
         kind = SET_FINDING_TYPES.get(f.type, "дефект").capitalize()
         add(f"#### {f.id} · {kind} · {criterion.name} · {SEVERITY_LABEL[f.severity]}")
@@ -371,31 +373,34 @@ def _finding_block(add, result: Result, f: Finding, heading: bool) -> None:
             add(f"- **Затронутые требования** ({len(f.req_ids)}): {id_ranges(f.req_ids)}")
         elif f.req_ids:
             add("- **Затронутые требования:** " + ", ".join(_req_label(result, i) for i in f.req_ids))
+        for place in places:
+            add(f"- **Цитата** ({place.split(':', 1)[0]}):{place.split(':', 1)[1]}" if ": «" in place
+                else f"- **Место:** {place}")
+        add(f"- **Проблема:** {f.problem}")
+        if f.fix:
+            add(f"- **Что исправить:** {f.fix}")
+    elif f.severity == "minor":
+        # незначительное замечание — одной строкой
+        fix = f" _Исправить:_ {f.fix}" if f.fix else ""
+        add(f"**{f.id} · {criterion.name} · {SEVERITY_LABEL[f.severity]}** ({'; '.join(places)}). {f.problem}{fix}")
     else:
-        add(f"**{f.id} · {criterion.name} · {SEVERITY_LABEL[f.severity]}**")
+        add(f"**{f.id} · {criterion.name} · {SEVERITY_LABEL[f.severity]}** — {'; '.join(places)}")
         add("")
-    for ev in f.evidence:
-        where = _where(result, ev.line_start, ev.line_end)
-        if ev.verified:
-            add(f"- **Цитата** ({where}): «{_inline(_show(ev.quote))}»")
-        else:
-            add(f"- **Место:** {where} — требование целиком (точный фрагмент модель не указала)")
-    add(f"- **Проблема:** {f.problem}")
-    if f.fix:
-        add(f"- **Что исправить:** {f.fix}")
+        add(f"- **Проблема:** {f.problem}")
+        if f.fix:
+            add(f"- **Что исправить:** {f.fix}")
     if f.challenge:
-        who = f"оппонент, модель `{f.challenge['model']}`" if f.challenge.get("model") else "оппонент"
-        outcome = {
-            "confirmed": "критичность подтверждена",
-            "downgraded": "дефект есть, но критичность завышена",
-            "disputed": "замечание оспорено",
-        }[f.challenge["status"]]
-        if f.challenge["status"] != "confirmed":
+        model = f" (`{f.challenge['model']}`)" if f.challenge.get("model") else ""
+        if f.challenge["status"] == "confirmed":
+            add(f"- **Перепроверка оппонентом{model}:** критичность подтверждена.")
+        else:
+            outcome = {"downgraded": "дефект есть, но критичность завышена", "disputed": "замечание оспорено"}[
+                f.challenge["status"]]
             outcome += ("; критичность снижена до существенной" if f.challenge.get("lowered")
                         else "; критичность сохранена, так как на замечание опирается итог "
                              "или оппонент оспорил слишком много замечаний")
-        reason = f" — {f.challenge['reason']}" if f.challenge.get("reason") else ""
-        add(f"- **Перепроверка ({who}):** {outcome}{reason}")
+            reason = f" — {f.challenge['reason']}" if f.challenge.get("reason") else ""
+            add(f"- **Перепроверка оппонентом{model}:** {outcome}{reason}")
     add("")
 
 
@@ -442,6 +447,13 @@ def _show(quote: str) -> str:
 
 def _blockquote(text: str) -> str:
     return "\n".join("> " + line if line.strip() else ">" for line in text.splitlines())
+
+
+def _first_sentence(text: str, limit: int = 260) -> str:
+    """Первое предложение — для сводных списков; полный текст остаётся в карточке."""
+    match = re.match(r"(.+?[.!?])(\s|$)", " ".join(text.split()))
+    sentence = match.group(1) if match else text
+    return _shorten(sentence, limit)
 
 
 def _shorten(text: str, limit: int) -> str:
