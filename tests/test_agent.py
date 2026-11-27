@@ -18,7 +18,7 @@ from reqcheck.evidence import Locator, tidy  # noqa: E402
 from reqcheck.lint import find_placeholders, lint_text  # noqa: E402
 from reqcheck.llm import TruncatedError, parse_json  # noqa: E402
 from reqcheck.loader import DocumentError, load_document  # noqa: E402
-from reqcheck.pipeline import Agent  # noqa: E402
+from reqcheck.pipeline import Agent, Requirement  # noqa: E402
 from reqcheck.report import render  # noqa: E402
 
 SAMPLE = """# Лимит переводов
@@ -252,7 +252,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(finding.challenge["status"], "confirmed")
         self.assertEqual(finding.challenge["reason"], "Проверено по строке 12.")
         self.assertEqual(fake.calls.count("challenge"), 1)
-        self.assertEqual(fake.calls.count("set"), 5)            # пять агентов набора
+        self.assertEqual(fake.calls.count("set"), 6)            # шесть агентов набора
         self.assertIn("критичность подтверждена", render(result, PASSPORT))
 
     def test_opponent_dispute_keeps_finding_but_lowers_severity(self):
@@ -322,6 +322,24 @@ class PipelineTests(unittest.TestCase):
         result = Agent(fake, make_doc()).run()
         self.assertGreater(fake.calls.count("segment"), 2)     # часть поделена и отправлена заново
         self.assertEqual([r.source_id for r in result.requirements][:2], ["T-1", "T-2"])
+
+    def test_long_requirements_go_alone_and_first(self):
+        long_text = "Система должна " + "обрабатывать платёж и записывать журнал, " * 40
+        body = "# Док\n\n" + "\n".join(
+            [f"* **T-{i}.** {long_text if i in (2, 5) else 'Система должна отвечать за 200 мс.'}" for i in range(1, 9)]
+        )
+        agent = Agent(FakeLLM(), make_doc(body), batch_size=3)
+        agent.requirements = [
+            Requirement(id=f"R-{i:03d}", source_id=None, section="", kind="functional",
+                        quote=long_text if i in (2, 5) else "Система должна отвечать за 200 мс.",
+                        summary="", line_start=i, line_end=i, quote_exact=True)
+            for i in range(1, 9)
+        ]
+        batches = agent._batches()
+        self.assertEqual([len(b) for b in batches[:2]], [1, 1])            # длинные — по одному и первыми
+        self.assertEqual({b[0].id for b in batches[:2]}, {"R-002", "R-005"})
+        self.assertEqual(sum(len(b) for b in batches), 8)
+        self.assertTrue(all(len(b) <= 3 for b in batches))
 
     def test_truncated_batch_is_split(self):
         result, fake = self.run_agent(truncate_batches_over=2)

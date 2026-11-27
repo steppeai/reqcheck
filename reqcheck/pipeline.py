@@ -30,6 +30,7 @@ FULL_CONTEXT_LIMIT = 60_000      # символов: до этого разме�
 SEGMENT_CHUNK = 28_000           # символов на один запрос нарезки, если в документе нет заголовков
 SEGMENT_SECTION = 2_500          # символов на запрос нарезки
 SEGMENT_ECONOMY = 12_000         # то же в экономном режиме: меньше запросов
+BATCH_CHARS = 300                # объём текста требований на пакет из трёх (обычный режим)
 SEGMENT_DEPTH = 3                # сколько раз можно поделить часть пополам, если ответ не уместился
 AUDIT_WAIT = 100.0               # секунд на самопроверку и оппонента: не успевшие части пропускаются
 CHALLENGE_PACK = 3               # критичных замечаний в одном запросе к оппоненту
@@ -336,7 +337,7 @@ class Agent:
     # -------------------------------------------------------------- 2. evaluate
     def evaluate(self) -> None:
         total = len(self.requirements)
-        batches = [self.requirements[i:i + self.batch_size] for i in range(0, total, self.batch_size)]
+        batches = self._batches()
         done = 0
         with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
             futures = {pool.submit(self._evaluate_batch, batch): batch for batch in batches}
@@ -347,6 +348,28 @@ class Agent:
         missed = [r.id for r in self.requirements if not r.evaluated]
         if missed:
             self.notes.append("Модель не вернула оценку для требований: " + ", ".join(missed) + ".")
+
+    def _batches(self) -> list[list[Requirement]]:
+        """Пакеты для проверки требований, выровненные по объёму текста.
+
+        Время этапа определяет самый тяжёлый пакет, поэтому длинное требование идёт отдельным
+        запросом, а короткие собираются вместе — не больше batch_size в пакете.
+        """
+        budget = BATCH_CHARS * self.batch_size / 3
+        batches: list[list[Requirement]] = []
+        current: list[Requirement] = []
+        size = 0
+        for requirement in self.requirements:
+            length = len(requirement.quote)
+            if current and (len(current) >= self.batch_size or size + length > budget):
+                batches.append(current)
+                current, size = [], 0
+            current.append(requirement)
+            size += length
+        if current:
+            batches.append(current)
+        # самые тяжёлые пакеты отправляются первыми, чтобы не оказаться в хвосте
+        return sorted(batches, key=lambda batch: -sum(len(r.quote) for r in batch))
 
     def _evaluate_batch(self, batch: list[Requirement]) -> None:
         payload = [
