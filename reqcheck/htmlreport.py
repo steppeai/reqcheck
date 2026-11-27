@@ -16,7 +16,7 @@ _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 CSS = """
 :root { --ink:#15233B; --ink2:#55647B; --rule:#D5DCE4; --live:#2440E8; --crit:#D11F3A; --major:#D98200; --ok:#12866A; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #EEF1F5; color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { margin: 0; background: #EEF1F5; color: var(--ink); font: 15px/1.55 "Helvetica Neue", Helvetica, Arial, sans-serif; }
 main { max-width: 980px; margin: 0 auto; background: #fff; padding: 48px 56px 72px; }
 h1 { font: 700 32px/1.2 Georgia, "PT Serif", serif; margin: 0 0 18px; }
 h2 { font: 700 22px/1.3 Georgia, "PT Serif", serif; margin: 44px 0 14px; padding-top: 18px; border-top: 2px solid var(--ink); }
