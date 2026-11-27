@@ -225,6 +225,21 @@ class KeyTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(env).st_mode), 0o600)
         self.assertEqual(env.read_text(encoding="utf-8"), "OTHER=1\nGEMINI_API_KEY=new\n")
 
+    def test_export_form_is_replaced_and_symlinks_are_refused(self):
+        from reqcheck.config import save_key
+        folder = Path(tempfile.mkdtemp())
+        env = folder / ".env"
+        env.write_text("export GEMINI_API_KEY = old\n# comment\n", encoding="utf-8")
+        self.assertTrue(save_key("GEMINI_API_KEY", "new", env))
+        self.assertEqual(env.read_text(encoding="utf-8"), "# comment\nGEMINI_API_KEY=new\n")
+        target = folder / "elsewhere"
+        target.write_text("keep\n", encoding="utf-8")
+        link = folder / "link.env"
+        link.symlink_to(target)
+        self.assertFalse(save_key("GEMINI_API_KEY", "new", link))
+        self.assertEqual(target.read_text(encoding="utf-8"), "keep\n")
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), [".env", "elsewhere", "link.env"])
+
 
 if __name__ == "__main__":
     unittest.main()

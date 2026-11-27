@@ -160,18 +160,46 @@ def guess_provider(key: str) -> str | None:
     return None          # простой «sk-…» бывает и у DeepSeek, и у OpenAI — спрашиваем
 
 
+def _env_name(line: str) -> str:
+    """Имя переменной в строке .env — так же, как её читает load_env."""
+    line = line.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        return ""
+    return line.split("=", 1)[0].removeprefix("export ").strip()
+
+
 def save_key(name: str, key: str, env: Path | None = None) -> bool:
-    """Записывает ключ в .env с правами только для владельца. Возвращает False, если права не выставились."""
+    """Записывает ключ в .env так, чтобы он ни на миг не был доступен другим пользователям.
+
+    Новый файл создаётся рядом с правами 0600 (и проверяется до записи ключа), затем атомарно
+    заменяет .env. Символические ссылки не поддерживаются. При любой неудаче ключ не записывается
+    и функция возвращает False.
+    """
     env = env or REPO_ROOT / ".env"
+    if env.is_symlink():
+        return False
     lines = env.read_text(encoding="utf-8").splitlines() if env.is_file() else []
-    lines = [line for line in lines if not line.strip().startswith(name + "=")] + [f"{name}={key}"]
-    fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
+    lines = [line for line in lines if _env_name(line) != name] + [f"{name}={key}"]
+    temp = env.with_name(f".env.{os.getpid()}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     try:
-        env.chmod(0o600)              # файл мог существовать раньше с более широкими правами
+        fd = os.open(temp, flags, 0o600)
+    except OSError:
+        return False
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+            if os.fstat(fd).st_mode & 0o077:
+                raise OSError("права на файл не ограничены")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
+            handle.write("\n".join(lines) + "\n")
+        os.replace(temp, env)
         return True
     except OSError:
+        if fd >= 0:
+            os.close(fd)
+        temp.unlink(missing_ok=True)
         return False
 
 
@@ -202,7 +230,8 @@ def ask_for_key() -> bool:
         return False
     name = KEY_NAMES[provider]
     if not save_key(name, key):
-        print("Внимание: не удалось ограничить права на файл .env — ключ в нём могут прочитать другие пользователи.")
+        print("Не удалось безопасно сохранить ключ в .env — ключ не записан. Впишите его в .env вручную.")
+        return False
     os.environ[name] = key
     print(f"Ключ сохранён в .env ({name}).\n")
     return True
