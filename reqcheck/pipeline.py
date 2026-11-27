@@ -124,7 +124,7 @@ class Agent:
         # те же агенты, но меньше и крупнее запросы, и больше времени на ответ.
         self.segment_limit = SEGMENT_ECONOMY if economy else SEGMENT_SECTION
         self.challenge_pack = 12 if economy else CHALLENGE_PACK
-        self.audit_size = 60 if economy else 22
+        self.audit_size = 60 if economy else 14
         self.review_wait = 300.0 if economy else AUDIT_WAIT
         self.emit = emit or (lambda event: None)
         self.llm = llm

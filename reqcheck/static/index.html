@@ -635,7 +635,8 @@ function viewVerdict(v) {
   }
   v.append(list);
   const dl = el("div", "dl"), a = el("a", "btn", "Скачать отчёт"); a.href = "/api/report?id=" + S.result.id; a.style.textDecoration = "none";
-  dl.append(a, el("span", "muted", `Отчёт сохранён в ${S.result.report_file}`)); v.append(dl);
+  const page = el("a", "btn quiet", "Открыть отчёт страницей"); page.href = "/api/report?format=html&id=" + S.result.id; page.target = "_blank"; page.rel = "noopener";
+  dl.append(a, page, el("span", "muted", `Отчёт сохранён в ${S.result.report_file}`)); v.append(dl);
 }
 function chip(id) { const b = el("button", "chip", id); b.onclick = () => openFinding(id); return b; }
 function linkIds(node, text) {

@@ -12,6 +12,7 @@ from . import __version__
 from .config import ConfigError, resolve_settings
 from .llm import LLMError
 from .loader import DocumentError, load_document
+from .htmlreport import to_html
 from .report import render
 from .service import as_json, run_check
 
@@ -22,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="ИИ-агент статической проверки требований по ISO/IEC/IEEE 29148 и IEEE 830.",
     )
     parser.add_argument("requirements", help="путь к документу с требованиями (PDF, MD, TXT, DOCX)")
-    parser.add_argument("report", help="путь к файлу отчёта (Markdown)")
+    parser.add_argument("report", help="путь к файлу отчёта: .md — Markdown, .html — страница с переходами")
     parser.add_argument("--provider", choices=["deepseek", "gemini", "openai", "anthropic", "ollama"],
                         help="использовать только этого провайдера (по умолчанию — все, чьи ключи есть в .env)")
     parser.add_argument("--model", metavar="СПИСОК",
@@ -38,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="сколько запросов к моделям идёт одновременно (по умолчанию 64)")
     parser.add_argument("--ensemble", type=int,
                         help="2 — противоречия дополнительно ищет вторая, сильная модель (по умолчанию 1)")
+    parser.add_argument("--html", metavar="ФАЙЛ", help="дополнительно сохранить отчёт как HTML-страницу")
     parser.add_argument("--json", metavar="ФАЙЛ", help="дополнительно сохранить результат в JSON")
     parser.add_argument("--no-review", action="store_true", help="пропустить шаг самопроверки замечаний")
     parser.add_argument("--no-cache", action="store_true", help="не использовать кэш ответов модели")
@@ -84,8 +86,15 @@ def main(argv: list[str] | None = None) -> int:
         return 130
 
     report_path = Path(args.report)
+    markdown = render(result, passport)
+    title = f"Отчёт о проверке требований — {result.doc.title}"
+    as_page = report_path.suffix.lower() in {".html", ".htm"}
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(render(result, passport), encoding="utf-8")
+    report_path.write_text(to_html(markdown, title) if as_page else markdown, encoding="utf-8")
+    if args.html:
+        html_path = Path(args.html)
+        html_path.parent.mkdir(parents=True, exist_ok=True)
+        html_path.write_text(to_html(markdown, title), encoding="utf-8")
     if args.json:
         json_path = Path(args.json)
         json_path.parent.mkdir(parents=True, exist_ok=True)

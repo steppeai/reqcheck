@@ -378,5 +378,35 @@ class PipelineTests(unittest.TestCase):
         self.assertNotIn("шифрует", report)
 
 
+class HtmlReportTests(unittest.TestCase):
+    def setUp(self):
+        from reqcheck.htmlreport import to_html
+        self.result = Agent(FakeLLM(), make_doc()).run()
+        self.page = to_html(render(self.result, PASSPORT))
+
+    def test_structure_survives(self):
+        self.assertIn("<h2>Коротко</h2>", self.page)
+        self.assertIn("<h2>6. Итог</h2>", self.page)
+        self.assertIn("<table>", self.page)
+        self.assertIn("<blockquote>", self.page)
+        self.assertNotIn("**", self.page)
+        self.assertNotIn("| :---", self.page)
+
+    def test_ids_link_to_cards(self):
+        self.assertIn('<h4 id="R-001">', self.page)
+        self.assertIn('<h4 id="F-005">', self.page)            # замечание набора
+        self.assertIn('<p id="F-001">', self.page)             # замечание к требованию
+        self.assertIn('<a href="#F-005">F-005</a>', self.page)
+        self.assertIn('<a href="#R-001">R-001</a>', self.page)
+        self.assertNotIn('href="#F-006"', self.page)           # отклонённое замечание карточки не имеет
+
+    def test_document_text_is_escaped(self):
+        from reqcheck.htmlreport import to_html
+        page = to_html("# Заголовок\n\n> <script>alert(1)</script>\n\n- **Проблема:** a < b и `<b>`\n")
+        self.assertNotIn("<script>", page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertIn("<code>&lt;b&gt;</code>", page)
+
+
 if __name__ == "__main__":
     unittest.main()

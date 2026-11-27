@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from .config import REPO_ROOT, ConfigError, resolve_settings
 from .llm import LLMError
 from .loader import DocumentError, load_document
+from .htmlreport import to_html
 from .report import render
 from .service import as_json, dictionaries, run_check
 
@@ -202,6 +203,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, saved["result"])
             if url.path == "/api/replay":
                 return self._json(200, {"events": saved["events"], "result": saved["result"]})
+            if (query.get("format") or [""])[0] == "html":
+                title = "Отчёт о проверке требований — " + saved["result"].get("title", "")
+                return self._send(200, to_html(saved["markdown"], title).encode("utf-8"), "text/html; charset=utf-8")
             name = f"report-{run_id}.md"
             return self._send(200, saved["markdown"].encode("utf-8"), "text/markdown; charset=utf-8",
                               {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
