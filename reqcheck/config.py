@@ -210,8 +210,10 @@ def ask_for_key() -> bool:
 
     if not sys.stdin.isatty():
         return False
-    print("\nКлюч модели не найден. Бесплатный ключ Gemini: https://aistudio.google.com/apikey")
-    print("Подойдёт и ключ DeepSeek, OpenAI или Anthropic. Ключ сохранится в файл .env рядом с агентом.")
+    print("\nКлюч модели не найден.")
+    print("Основная модель — DeepSeek (ключ: https://platform.deepseek.com/api_keys).")
+    print("Бесплатная запасная — Gemini (ключ: https://aistudio.google.com/apikey).")
+    print("Подойдёт и ключ OpenAI или Anthropic. Ключ сохранится в файл .env рядом с агентом.")
     try:
         key = getpass.getpass("Вставьте ключ и нажмите Enter (ввод не отображается): ").strip()
         if not key:
@@ -258,8 +260,9 @@ def resolve_settings(
     active = [provider] if provider else [p for p in DEFAULT_MODELS if _credentials(p)]
     if not active:
         raise ConfigError(
-            "Не найден ключ LLM. Скопируйте .env.example в .env и укажите GEMINI_API_KEY "
-            "(бесплатно: https://aistudio.google.com/apikey) либо ключ другого провайдера."
+            "Не найден ключ LLM. Скопируйте .env.example в .env и укажите DEEPSEEK_API_KEY "
+            "(основная модель: https://platform.deepseek.com/api_keys) или GEMINI_API_KEY "
+            "(бесплатно: https://aistudio.google.com/apikey)."
         )
 
     def build(spec: list[str]) -> list[Endpoint]:
