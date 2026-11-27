@@ -29,7 +29,8 @@ from .loader import Document
 FULL_CONTEXT_LIMIT = 60_000      # символов: до этого размера модель видит документ целиком
 SEGMENT_CHUNK = 28_000           # символов на один запрос нарезки, если в документе нет заголовков
 SEGMENT_SECTION = 2_500          # символов на запрос, когда документ можно делить по заголовкам
-AUDIT_WAIT = 100.0               # секунд на самопроверку: не успевшие части пропускаются
+AUDIT_WAIT = 100.0               # секунд на самопроверку и оппонента: не успевшие части пропускаются
+CHALLENGE_PACK = 3               # критичных замечаний в одном запросе к оппоненту
 SEVERITY_RANK = {s: i for i, s in enumerate(SEVERITIES)}
 
 
@@ -53,6 +54,7 @@ class Finding:
     type: str = ""
     id: str = ""
     note: str = ""
+    challenge: dict = field(default_factory=dict)   # решение оппонента: модель, статус, обоснование
 
 
 @dataclass
@@ -139,6 +141,7 @@ class Agent:
     def run(self) -> Result:
         started = time.monotonic()
         self.log("[1/4] Нарезка: выделяю требования из документа…")
+        self.emit({"t": "team", "agents": [{"key": key, "name": name} for key, name in prompts.AGENTS.items()]})
         self.emit({"t": "stage", "name": "segment"})
         self.segment()
         self.log(f"      выделено требований: {len(self.requirements)}")
@@ -194,6 +197,7 @@ class Agent:
                 prompts.segment_prompt(self.doc.numbered(start, end), part),
                 tag="segment",
                 effort="low",
+                agent="segment",
             )
             items = data.get("requirements") or data.get("items") or []
             return [item for item in items if isinstance(item, dict)]
@@ -319,6 +323,7 @@ class Agent:
                 prompts.SYSTEM,
                 prompts.evaluate_prompt(context, note, json.dumps(payload, ensure_ascii=False, indent=1)),
                 tag="evaluate",
+                agent="evaluate",
             )
         except TruncatedError:
             data = None
@@ -425,8 +430,8 @@ class Agent:
         requirements_json = json.dumps(requirements, ensure_ascii=False, indent=1)
         placeholders_json = json.dumps(placeholders, ensure_ascii=False, indent=1)
 
-        # Проходы с разным фокусом идут параллельно. При ensemble > 1 противоречия дополнительно
-        # ищет вторая, сильная модель: её ответ используется, если приходит вовремя.
+        # Агенты набора работают параллельно, у каждого своя зона. При ensemble > 1 противоречия
+        # дополнительно ищет другая модель: её ответ используется, если приходит вовремя.
         jobs = [_SetJob(lens, 0) for lens in prompts.LENSES]
         jobs += [_SetJob("consistency", member) for member in range(1, self.ensemble)]
 
@@ -437,12 +442,13 @@ class Agent:
                     prompts.set_prompt(job.lens, context, note, requirements_json, placeholders_json),
                     tag="set" if job.member == 0 else "second",
                     start=max(0, job.member - 1),
+                    agent=job.lens,
                 )
             except LLMError as exc:
                 job.error = exc
             finally:
                 job.done.set()
-                self.emit({"t": "lens", "name": prompts.LENSES[job.lens]["title"], "ok": job.error is None,
+                self.emit({"t": "lens", "name": prompts.AGENTS[job.lens], "ok": job.error is None,
                            "findings": len((job.data or {}).get("findings") or [])})
 
         for job in jobs:
@@ -456,7 +462,7 @@ class Agent:
             raise failed[0].error
         for job in failed:
             title = prompts.LENSES[job.lens]["title"]
-            self.notes.append(f"Проход проверки набора «{title}» не выполнен: {job.error}")
+            self.notes.append(f"Агент «{prompts.AGENTS[job.lens]}» ({title}) не ответил: {job.error}")
         if extra:
             self._evaluated.wait()            # пока проверяются требования, ждать второе мнение бесплатно
             deadline = time.monotonic() + self.ensemble_wait
@@ -633,6 +639,7 @@ class Agent:
         active = [f for r in self.requirements for f in r.findings] + self.set_findings
         data: dict = {"drop": [], "severity": []}
         verdict_raw: dict = {}
+        challenge: list[dict] = []
         if self.review_enabled and active:
             def brief(f: Finding) -> dict:
                 return {
@@ -660,6 +667,7 @@ class Agent:
                         ),
                         tag="audit",
                         effort="low",     # сверка замечаний с цитатами, глубокое рассуждение не нужно
+                        agent="audit",
                     )
                 except LLMError as exc:
                     self.notes.append(f"Часть самопроверки не выполнена ({exc}); замечания оставлены как есть.")
@@ -686,6 +694,7 @@ class Agent:
                             json.dumps([brief(f) for f in key[:70]], ensure_ascii=False, indent=1),
                         ),
                         tag="verdict",
+                        agent="verdict",
                     )
                 except LLMError as exc:
                     self.notes.append(f"Модель не сформулировала итог ({exc}); итог построен по правилам агента.")
@@ -703,7 +712,38 @@ class Agent:
                 finally:
                     done[index].set()
 
+            # Оппонент — другая модель — перепроверяет критичные замечания по тексту документа.
+            # Замечания делятся на небольшие пачки, которые проверяются одновременно: вторая модель
+            # обычно медленнее основной, а пачка успевает в отведённое время.
+            criticals = [f for f in active if f.severity == "critical"]
+            packs = [criticals[i:i + CHALLENGE_PACK] for i in range(0, len(criticals), CHALLENGE_PACK)]
+            challenged = [threading.Event() for _ in packs]
+            context, note = self._context(None)
+
+            def run_challenge(index: int) -> None:
+                info: dict = {}
+                try:
+                    answer = self.llm.complete_json(
+                        prompts.SYSTEM,
+                        prompts.challenge_prompt(
+                            context, note, json.dumps([brief(f) for f in packs[index]], ensure_ascii=False, indent=1)
+                        ),
+                        tag="challenge",
+                        agent="challenge",
+                        effort="low",     # сверка готового утверждения с текстом; так вторая модель успевает в срок
+                        info=info,
+                    )
+                    for item in answer.get("results") or answer.get("items") or []:
+                        if isinstance(item, dict):
+                            challenge.append({**item, "model": info.get("model", "")})
+                except LLMError as exc:
+                    self.notes.append(f"Оппонент не ответил по части критичных замечаний ({exc}).")
+                finally:
+                    challenged[index].set()
+
             started = time.monotonic()
+            for index in range(len(packs)):
+                threading.Thread(target=run_challenge, args=(index,), daemon=True).start()
             for index in range(len(parts)):
                 threading.Thread(target=run_audit, args=(index,), daemon=True).start()
             answer = verdict()
@@ -723,6 +763,16 @@ class Agent:
                     f"Самопроверка: {late} из {len(parts)} частей не ответили за {AUDIT_WAIT:.0f} с — "
                     f"их замечания оставлены без изменений."
                 )
+            missed = sum(
+                len(pack) for pack, event in zip(packs, challenged)
+                if not event.wait(max(0.0, started + AUDIT_WAIT - time.monotonic()))
+            )
+            challenge = list(challenge)       # ответы, пришедшие позже срока, уже не учитываются
+            if missed:
+                self.notes.append(
+                    f"Оппонент не успел перепроверить {missed} из {len(criticals)} критичных замечаний "
+                    f"за {AUDIT_WAIT:.0f} с; они оставлены без перепроверки."
+                )
 
         # замечания, на которые опирается итог, самопроверка не отклоняет
         cited = set(re.findall(r"F-\d+", json.dumps(verdict_raw, ensure_ascii=False)))
@@ -734,6 +784,21 @@ class Agent:
                 severity = _text(change.get("severity")).lower()
                 if severity in SEVERITIES:
                     by_id[_text(change.get("id"))].severity = severity
+        # Решения оппонента: оспоренное замечание не удаляется, а теряет статус критичного и получает пометку.
+        for item in challenge:
+            if _text(item.get("id")) not in by_id:
+                continue
+            status = _text(item.get("status")).lower()
+            if status not in {"confirmed", "downgraded", "disputed"}:
+                continue
+            finding = by_id[_text(item.get("id"))]
+            finding.challenge = {
+                "model": _text(item.get("model")),
+                "status": status,
+                "reason": _refs(_text(item.get("reason"))),
+            }
+            if status != "confirmed" and finding.severity == "critical":
+                finding.severity = "major"
         drop = {}
         for item in data.get("drop") or []:
             if isinstance(item, dict) and _text(item.get("id")) in by_id:
@@ -767,13 +832,17 @@ class Agent:
                     row["status"] = "ok"
         self.verdict = self._verdict(verdict_raw)
 
-    def _audit_parts(self, size: int = 40) -> list[tuple[list[Requirement], list[Finding]]]:
+    def _audit_parts(self, size: int = 22) -> list[tuple[list[Requirement], list[Finding]]]:
         """Части для самопроверки.
 
-        Самопроверяются замечания набора: их дают несколько независимых проходов, и там возможны
-        дубликаты. Замечания к отдельным требованиям уже прошли привязку к тексту и не дублируются.
+        Самопроверяются замечания набора: их дают несколько независимых агентов, и там возможны
+        дубликаты. Замечания упорядочены по месту в документе, поэтому повторы об одном и том же
+        месте попадают в одну часть. Замечания к отдельным требованиям уже прошли привязку к тексту.
         """
-        ordered = sorted(self.set_findings, key=lambda f: (f.criterion, f.req_ids, f.id))
+        def where(f: Finding) -> int:
+            return min((e.line_start for e in f.evidence if e.line_start), default=10 ** 9)
+
+        ordered = sorted(self.set_findings, key=lambda f: (where(f), f.id))
         parts = []
         for offset in range(0, len(ordered), size):
             chunk = ordered[offset:offset + size]
@@ -860,7 +929,8 @@ def _refs(text: str) -> str:
         if preposition:
             return f"{preposition} {_CASES[preposition.lower()]} {number}"
         return f"строка {number}"
-    return _LINE_REF.sub(swap, text or "")
+    text = re.sub(r"(строк\w*\s+)L0*(\d{1,5})\b", r"\1\2", text or "", flags=re.I)   # «в строке L12» → «в строке 12»
+    return _LINE_REF.sub(swap, text)
 
 
 def _text(value) -> str:

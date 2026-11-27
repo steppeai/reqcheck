@@ -16,7 +16,7 @@ from .loader import Document
 from .pipeline import Agent, Result
 
 STEPS = {"segment": "нарезка", "evaluate": "требования", "set": "набор",
-         "second": "набор (второе мнение)", "audit": "самопроверка", "verdict": "итог"}
+         "second": "набор (второе мнение)", "challenge": "оппонент", "audit": "самопроверка", "verdict": "итог"}
 
 
 def agent_version() -> str:

@@ -57,3 +57,7 @@ Thumbs.db
 .playwright-mcp/
 # Отчёты веб-прогонов; итоговый отчёт для сдачи — reports/report.md
 reports/report-*.md
+# Материалы исследований и скачанные чужие документы — в репозиторий не входят
+research_notes/
+reports/Финтех*.md
+samples/

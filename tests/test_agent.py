@@ -48,10 +48,11 @@ PASSPORT = {"date": "2026-01-01", "model": "fake", "version": "test", "calls": "
 class FakeLLM:
     """Отвечает заготовками и намеренно подмешивает выдуманные цитаты."""
 
-    def __init__(self, truncate_batches_over: int = 99, verdict: str = "yes"):
+    def __init__(self, truncate_batches_over: int = 99, verdict: str = "yes", challenge: str = "confirmed"):
         self.calls: list[str] = []
         self.truncate_over = truncate_batches_over
         self.verdict = verdict
+        self.challenge = challenge
 
     def complete_json(self, system: str, user: str, tag: str = "", start: int = 0, **_) -> dict:
         self.calls.append(tag)
@@ -118,6 +119,9 @@ class FakeLLM:
             "drop": [{"id": "F-006", "reason": "дубликат F-005"}, {"id": "F-005", "reason": "спорно"}],
             "severity": [{"id": "F-005", "severity": "critical", "reason": "блокирует"}],
         }
+
+    def _challenge(self, user: str) -> dict:
+        return {"results": [{"id": "F-005", "status": self.challenge, "reason": "Проверено по строке L12."}]}
 
     def _verdict(self, user: str) -> dict:
         return {"verdict": {"development": self.verdict, "testing": "no", "rationale": "См. F-005.",
@@ -201,7 +205,7 @@ class JsonTests(unittest.TestCase):
 
 class PipelineTests(unittest.TestCase):
     def run_agent(self, **kwargs):
-        fake = FakeLLM(**{k: v for k, v in kwargs.items() if k in {"truncate_batches_over", "verdict"}})
+        fake = FakeLLM(**{k: v for k, v in kwargs.items() if k in {"truncate_batches_over", "verdict", "challenge"}})
         agent = Agent(fake, make_doc(), batch_size=kwargs.get("batch_size", 8))
         return agent.run(), fake
 
@@ -240,6 +244,26 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result.verdict["development"], "conditional")
         self.assertTrue(result.verdict["adjusted"])
         self.assertEqual(result.verdict["priorities"][0]["finding_ids"], ["F-005"])
+
+    def test_opponent_confirms_critical_finding(self):
+        result, fake = self.run_agent()
+        finding = result.set_findings[0]
+        self.assertEqual(finding.severity, "critical")
+        self.assertEqual(finding.challenge["status"], "confirmed")
+        self.assertEqual(finding.challenge["reason"], "Проверено по строке 12.")
+        self.assertEqual(fake.calls.count("challenge"), 1)
+        self.assertEqual(fake.calls.count("set"), 5)            # пять агентов набора
+        self.assertIn("критичность подтверждена", render(result, PASSPORT))
+
+    def test_opponent_dispute_keeps_finding_but_lowers_severity(self):
+        result, _ = self.run_agent(challenge="disputed", verdict="yes")
+        finding = result.set_findings[0]
+        self.assertEqual(finding.severity, "major")
+        self.assertEqual(finding.challenge["status"], "disputed")
+        self.assertEqual(result.verdict["development"], "yes")   # критичных не осталось — «да» не корректируется
+        report = render(result, PASSPORT)
+        self.assertIn("замечание оспорено", report)
+        self.assertIn("оспорено 1", report)
 
     def test_verdict_accepts_priorities_next_to_verdict(self):
         class Flat(FakeLLM):

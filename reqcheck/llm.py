@@ -30,7 +30,8 @@ import requests
 from .config import Endpoint, Settings
 
 
-DEEP_TAGS = {"verdict", "second"}
+DEEP_TAGS = {"verdict"}                 # синтез — сильные модели
+OTHER_TAGS = {"second", "challenge"}    # второе мнение — модель, отличная от основной модели анализа
 
 
 class LLMError(Exception):
@@ -91,6 +92,10 @@ class LLMClient:
                     model = _Model(endpoint)
                     self.models.append(model)
                 self._order[role].append(model)
+        # «другая модель»: независимая перепроверка имеет смысл, только если её делает не тот, кто анализировал
+        primary = self._order["bulk"][0]
+        others = [m for m in self._order["deep"] + self._order["bulk"] if m is not primary]
+        self._order["other"] = list(dict.fromkeys(others)) or [primary]
         self.cache_dir = cache_dir
         self.log = log or (lambda message: None)
         self.stats = Stats()
@@ -99,7 +104,8 @@ class LLMClient:
 
     # ------------------------------------------------------------------ public
     def complete_json(
-        self, system: str, user: str, tag: str = "", start: int = 0, effort: str | None = None
+        self, system: str, user: str, tag: str = "", start: int = 0, effort: str | None = None,
+        agent: str = "", info: dict | None = None,
     ) -> dict:
         """JSON-ответ модели. start сдвигает приоритет — так ансамбль получает разные модели.
 
@@ -107,7 +113,8 @@ class LLMClient:
         остальные шаги — в быстрые модели роли bulk. effort="low" снижает глубину рассуждения
         там, где она не нужна (поддерживается не всеми провайдерами).
         """
-        role = "deep" if tag in DEEP_TAGS else "bulk"
+        role = "deep" if tag in DEEP_TAGS else "other" if tag in OTHER_TAGS else "bulk"
+        agent = agent or tag
         key = self._cache_key(system, user, start, role, effort)
         with self._lock:
             self._calls += 1
@@ -117,14 +124,16 @@ class LLMClient:
             with self._lock:
                 self.stats.cached += 1
                 self.stats.usage[(cached[0], tag)] += 1
-            self.emit({"t": "call", "id": call_id, "tag": tag, "model": cached[0], "state": "cached"})
+            self.emit({"t": "call", "id": call_id, "tag": tag, "agent": agent, "model": cached[0], "state": "cached"})
+            if info is not None:
+                info["model"] = cached[0]
             return cached[1]
 
         excluded: set[str] = set()
         last_error = ""
         broken: set[str] = set()
         for _ in range(3):
-            text, model = self._generate(system, user, start, excluded, tag, role, effort, call_id)
+            text, model = self._generate(system, user, start, excluded, tag, role, effort, call_id, agent)
             try:
                 data = parse_json(text)
             except ValueError as exc:
@@ -139,6 +148,8 @@ class LLMClient:
             with self._lock:
                 self.stats.usage[(model.name, tag)] += 1
             self._cache_put(key, model.name, data)
+            if info is not None:
+                info["model"] = model.name
             return data
         raise LLMError(f"Модели трижды вернули невалидный JSON ({last_error}).")
 
@@ -156,7 +167,7 @@ class LLMClient:
     # ------------------------------------------------------------- scheduling
     def _generate(
         self, system: str, user: str, start: int, excluded: set[str], tag: str = "", role: str = "deep",
-        effort: str | None = None, call_id: int = 0,
+        effort: str | None = None, call_id: int = 0, agent: str = "",
     ) -> tuple[str, _Model]:
         results: queue.Queue = queue.Queue()
         running: dict[str, _Model] = {}
@@ -166,7 +177,7 @@ class LLMClient:
 
         def launch(model: _Model, state: str = "start") -> None:
             running[model.name] = model
-            self.emit({"t": "call", "id": call_id, "tag": tag, "model": model.name, "state": state})
+            self.emit({"t": "call", "id": call_id, "tag": tag, "agent": agent, "model": model.name, "state": state})
             threading.Thread(
                 target=self._attempt, args=(model, system, user, results, effort), daemon=True
             ).start()
@@ -196,10 +207,10 @@ class LLMClient:
                     self.stats.input_tokens += usage[0]
                     self.stats.output_tokens += usage[1]
                 if truncated:
-                    self.emit({"t": "call", "id": call_id, "tag": tag, "model": model.name, "state": "fail"})
+                    self.emit({"t": "call", "id": call_id, "tag": tag, "agent": agent, "model": model.name, "state": "fail"})
                     raise TruncatedError("Ответ модели оборван по лимиту токенов.")
                 if text.strip():
-                    self.emit({"t": "call", "id": call_id, "tag": tag, "model": model.name, "state": "done",
+                    self.emit({"t": "call", "id": call_id, "tag": tag, "agent": agent, "model": model.name, "state": "done",
                                "seconds": round(time.monotonic() - began, 1), "tokens": usage[1]})
                     self.log(f"  ✓ {tag or 'запрос'}: {model.name}, {time.monotonic() - began:.0f} с, "
                              f"{usage[1]} токенов ответа")
@@ -213,7 +224,7 @@ class LLMClient:
             if running:                       # дублирующий запрос ещё в работе — ждём его
                 continue
             if failures > self.s.max_retries:
-                self.emit({"t": "call", "id": call_id, "tag": tag, "model": model.name, "state": "fail"})
+                self.emit({"t": "call", "id": call_id, "tag": tag, "agent": agent, "model": model.name, "state": "fail"})
                 raise LLMError(f"Не удалось получить ответ за {failures} попыток. Последняя ошибка: {last_problem}")
             launch(self._pick(role, start, excluded, wait=True), "switch")
             hedge_at = time.monotonic() + self.s.hedge_after if self.s.hedge_after > 0 else None

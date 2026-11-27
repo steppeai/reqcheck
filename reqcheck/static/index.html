@@ -141,10 +141,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ---------- правая панель ---------- */
 .panel { background: #F5F7FA; border-left: 1px solid var(--desk-2); display: flex; flex-direction: column; min-height: 0; }
-.steps { padding: 18px 24px 14px; border-bottom: 1px solid var(--rule); display: grid; gap: 10px; background: #fff; }
-.step { display: grid; grid-template-columns: 172px minmax(0, 1fr) auto; gap: 12px; align-items: center; color: var(--ink-3); }
+.steps { padding: 14px 24px 12px; border-bottom: 1px solid var(--rule); display: grid; gap: 5px; background: #fff; }
+.step { display: grid; grid-template-columns: 196px minmax(0, 1fr) auto; gap: 12px; align-items: center; color: var(--ink-3);
+  font-size: 14px; line-height: 1.35; }
 .step.on, .step.done { color: var(--ink); }
-.step b { font-weight: 600; }
+.step b { font-weight: 500; }
+.step.on b { font-weight: 700; }
+.step.on b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--live);
+  margin-right: 7px; vertical-align: 1px; animation: pulse 1s ease-in-out infinite; }
 .step .dots { display: flex; flex-wrap: wrap; gap: 3px; min-height: 12px; }
 .step .dots i { width: 11px; height: 11px; border-radius: 2px; background: var(--live); }
 .step .dots i.run { animation: pulse 1s ease-in-out infinite; }
@@ -227,6 +231,9 @@ blockquote.fix { border-left-color: var(--ok); }
 .finding p { margin: 8px 0 0; }
 .finding p.how { color: var(--ink-2); }
 .finding p.how b { color: var(--ink); font-weight: 600; }
+.finding p.chk { font-size: 14px; border-top: 1px solid var(--rule); padding-top: 8px; margin-top: 10px; color: var(--ink-2); }
+.finding p.chk b { font-weight: 600; color: var(--ok); }
+.finding p.chk.disputed b, .finding p.chk.downgraded b { color: #A86400; }
 table.kv { border-collapse: collapse; width: 100%; font-size: 14px; }
 table.kv td { border-top: 1px solid var(--rule); padding: 8px 8px 8px 0; vertical-align: top; overflow-wrap: anywhere; }
 table.kv td:first-child { color: var(--ink-2); width: 34%; }
@@ -268,7 +275,7 @@ table.kv td:first-child { color: var(--ink-2); width: 34%; }
     <p class="lead">Агент читает документ, выделяет отдельные требования и отмечает прямо на его полях всё, что нельзя однозначно реализовать или проверить.</p>
     <ul class="facts">
       <li>Каждое требование проверяется по девяти критериям ISO/IEC/IEEE 29148.</li>
-      <li>Противоречия между разделами соединяются нитями на полях документа.</li>
+      <li>Команда агентов разбирает набор целиком, противоречия соединяются нитями на полях документа.</li>
       <li>В конце — ответ, можно ли начинать разработку и тестирование, и готовый отчёт.</li>
     </ul>
   </section>
@@ -295,11 +302,7 @@ table.kv td:first-child { color: var(--ink-2); width: 34%; }
     <div class="mini" id="mini" aria-hidden="true"></div>
   </div>
   <aside class="panel">
-    <div class="steps" id="steps">
-      <div class="step" data-step="segment"><b>Нарезка требований</b><div class="dots"></div><small></small></div>
-      <div class="step" data-step="analysis"><b>Требования и набор</b><div class="dots"></div><small></small></div>
-      <div class="step" data-step="review"><b>Самопроверка и итог</b><div class="dots"></div><small></small></div>
-    </div>
+    <div class="steps" id="steps" aria-label="Агенты"></div>
     <div class="counts">
       <div><strong id="cReq">0</strong>требований</div>
       <div><strong id="cFind">0</strong>замечаний</div>
@@ -320,13 +323,14 @@ table.kv td:first-child { color: var(--ink-2); width: 34%; }
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const RANK = { ok: 0, minor: 1, major: 2, critical: 3 };
-const STEP_OF = { segment: "segment", evaluate: "analysis", set: "analysis", second: "analysis", audit: "review", verdict: "review" };
-const TAG = { segment: "нарезка", evaluate: "проверка требований", set: "проверка набора", second: "второе мнение", audit: "самопроверка", verdict: "итог" };
+const TEAM = [["segment", "Нарезчик"], ["evaluate", "Аналитик требований"], ["set", "Проверка набора"], ["audit", "Рецензент"], ["verdict", "Автор итога"]];
+const CHECKED = { confirmed: "критичность подтверждена", downgraded: "дефект есть, но критичность снижена", disputed: "замечание оспорено, критичность снижена" };
+const TAG = { segment: "нарезка", evaluate: "проверка требований", set: "проверка набора", second: "второе мнение", challenge: "перепроверка критичных", audit: "самопроверка", verdict: "итог" };
 const READY = { no: "Нельзя", conditional: "Можно частично", yes: "Можно" };
 const NARRATION = {
-  segment: "Агент читает документ и выделяет отдельные требования. На листе слева они будут появляться с синей чертой.",
-  analysis: "Каждое требование проверяется по девяти критериям, одновременно три прохода ищут противоречия и пропуски во всём наборе. Проверенные строки окрашиваются по тяжести замечаний.",
-  review: "Агент убирает повторы между проходами и формулирует итог.",
+  segment: "Нарезчик читает документ и выделяет отдельные требования. На листе слева они появляются с синей чертой.",
+  analysis: "Аналитик требований проверяет каждое требование по девяти критериям. Одновременно пять агентов разбирают набор целиком: согласованность, полнота, тестируемость, безопасность, структура. Проверенные строки окрашиваются по тяжести замечаний.",
+  review: "Оппонент — другая модель — перепроверяет критичные замечания по тексту документа, рецензент убирает повторы между агентами, автор итога пишет вывод.",
 };
 let S;
 
@@ -334,7 +338,7 @@ function reset() {
   S = { lines: [], reqs: new Map(), lineReqs: new Map(), calls: new Map(), stage: null, result: null, id: null,
         tab: "verdict", detail: null, filter: "all", log: [], lens: 0, t0: 0, timer: null, live: false, source: null, stageAt: {} };
   $("lines").textContent = ""; $("threads").textContent = ""; $("mini").textContent = "";
-  document.querySelectorAll(".step").forEach((s) => { s.className = "step"; s.querySelector(".dots").textContent = ""; s.querySelector("small").textContent = ""; });
+  $("steps").textContent = ""; S.rows = new Map();
   ["cReq", "cFind", "cCrit"].forEach((id) => $(id).textContent = "0");
   document.querySelectorAll(".tabs button").forEach((b) => { b.disabled = ["set", "pass"].includes(b.dataset.tab); });
   $("colSheet").classList.remove("scanning");
@@ -400,6 +404,7 @@ function tick() { setClock((performance.now() - S.t0) / 1000); }
 /* ---------- события прогона ---------- */
 function handle(ev) {
   if (ev.t === "start") { $("docName").textContent = `${ev.title} — ${ev.file}`; S.lines = ev.lines; drawSheet(); S.models = ev; render(); }
+  else if (ev.t === "team") ev.agents.forEach((a) => rowFor(a.key, a.name));
   else if (ev.t === "stage") setStage(ev.name, ev.at);
   else if (ev.t === "requirements") foundRequirements(ev.items);
   else if (ev.t === "evaluated") evaluated(ev);
@@ -410,27 +415,28 @@ function handle(ev) {
   else if (ev.t === "error") { stopLive(); S.error = ev.text; $("colSheet").classList.remove("scanning"); render(); }
 }
 function stopLive() { clearInterval(S.timer); if (S.source) S.source.close(); S.live = false; }
+function rowFor(key, name) {
+  if (S.rows.has(key)) return S.rows.get(key);
+  const row = el("div", "step"); row.append(el("b", "", name || (TEAM.find((t) => t[0] === key) || [key, key])[1]), el("div", "dots"), el("small"));
+  $("steps").append(row); S.rows.set(key, row); return row;
+}
 function setStage(name, at) {
   S.stage = name; S.stageAt[name] = at || 0;
-  const order = ["segment", "analysis", "review"];
-  document.querySelectorAll(".step").forEach((s) => {
-    const i = order.indexOf(s.dataset.step), cur = order.indexOf(name);
-    s.classList.toggle("on", i === cur); s.classList.toggle("done", i < cur);
-  });
   $("colSheet").classList.toggle("scanning", name === "segment");
   if (name === "analysis") document.querySelectorAll(".ln.req").forEach((l) => l.classList.add("checking"));
   render();
 }
 function call(ev) {
-  const step = document.querySelector(`.step[data-step="${STEP_OF[ev.tag] || "analysis"}"]`);
+  const key = ev.agent || ev.tag, step = rowFor(key);
   let c = S.calls.get(ev.id);
-  if (!c) { c = { dot: el("i", "run"), tag: ev.tag }; S.calls.set(ev.id, c); step.querySelector(".dots").append(c.dot); }
+  if (!c) { c = { dot: el("i", "run"), key }; S.calls.set(ev.id, c); step.querySelector(".dots").append(c.dot); }
   c.dot.className = ev.state === "start" ? "run" : ev.state;
   const tail = ev.state === "done" ? `, ${ev.seconds} с` : ev.state === "cached" ? ", из кэша" : ev.state === "hedge" ? ", запрос продублирован" : ev.state === "switch" ? ", переключение модели" : "";
   c.dot.title = `${TAG[ev.tag] || ev.tag}: ${ev.model}${tail}`;
-  const mine = [...S.calls.values()].filter((x) => STEP_OF[x.tag] === step.dataset.step);
-  const ready = mine.filter((x) => /done|cached/.test(x.dot.className)).length;
-  step.querySelector("small").textContent = `${ready} из ${mine.length}`;
+  const mine = [...S.calls.values()].filter((x) => x.key === key);
+  const ready = mine.filter((x) => /done|cached|fail/.test(x.dot.className)).length;
+  step.classList.toggle("on", ready < mine.length); step.classList.toggle("done", ready === mine.length);
+  step.querySelector("small").textContent = (mine.length > 1 ? `${ready} из ${mine.length}, ` : "") + ev.model;
 }
 function foundRequirements(items) {
   $("colSheet").classList.remove("scanning");
@@ -565,7 +571,7 @@ function finish(result) {
   const all = result.requirements.flatMap((r) => r.findings).concat(result.set_findings);
   $("cReq").textContent = result.requirements.length; $("cFind").textContent = all.length;
   $("cCrit").textContent = all.filter((f) => f.severity === "critical").length;
-  document.querySelectorAll(".step").forEach((s) => { s.classList.remove("on"); s.classList.add("done"); });
+  document.querySelectorAll(".step").forEach((s) => { s.classList.remove("on"); if (s.querySelector(".dots i")) s.classList.add("done"); });
   document.querySelectorAll(".tabs button").forEach((b) => b.disabled = false);
   $("colSheet").classList.remove("scanning");
   S.tab = "verdict"; S.detail = null; render();
@@ -615,6 +621,11 @@ function viewVerdict(v) {
   const clean = S.result.requirements.filter((r) => !r.findings.length).length;
   const s = el("span"); s.append(el("b", "", clean), ` из ${S.result.requirements.length} требований без замечаний`); legend.append(s);
   v.append(bar, legend);
+  const checked = all.filter((f) => f.challenge && f.challenge.status);
+  if (checked.length) {
+    const kept = checked.filter((f) => f.challenge.status === "confirmed").length;
+    v.append(el("p", "muted", `Критичные замечания перепроверил оппонент, модель ${checked[0].challenge.model || "другая"}: подтверждено ${kept} из ${checked.length}, у остальных критичность снижена.`));
+  }
   v.append(el("h3", "", "Что исправить в первую очередь"));
   const list = el("ol", "prio");
   for (const p of d.priorities) {
@@ -687,6 +698,11 @@ function findingCard(f) {
   }
   card.append(el("p", "", f.problem));
   if (f.fix) { const how = el("p", "how"); how.append(el("b", "", "Что исправить. "), f.fix); card.append(how); }
+  if (f.challenge && f.challenge.status) {
+    const chk = el("p", "chk " + f.challenge.status);
+    chk.append("Оппонент" + (f.challenge.model ? `, ${f.challenge.model}` : "") + ": ", el("b", "", CHECKED[f.challenge.status]), f.challenge.reason ? ". " + f.challenge.reason : ".");
+    card.append(chk);
+  }
   return card;
 }
 function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }

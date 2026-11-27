@@ -150,6 +150,15 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(client.complete_json("s", "u", start=0), {"m": "alpha"})
         self.assertEqual(client.complete_json("s", "u", start=1), {"m": "beta"})
 
+    def test_second_opinion_goes_to_another_model(self):
+        client = self.client()
+        Handler.script["alpha"] = [ok('{"m": "alpha"}')]
+        Handler.script["beta"] = [ok('{"m": "beta"}')]
+        info = {}
+        self.assertEqual(client.complete_json("s", "u", tag="evaluate"), {"m": "alpha"})
+        self.assertEqual(client.complete_json("s", "u", tag="challenge", info=info), {"m": "beta"})
+        self.assertEqual(info, {"model": "beta"})
+
     def test_invalid_json_retries_same_model_then_another(self):
         client = self.client()
         Handler.script["alpha"] = [ok("это не json"), ok("снова не json")]
